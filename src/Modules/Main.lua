@@ -1,4 +1,5 @@
 -- Path of Building
+-- cspell:ignore Deathloom Orbhoarder
 --
 -- Module: Main
 -- Main module of program.

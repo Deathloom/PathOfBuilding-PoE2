@@ -1,4 +1,5 @@
 -- Path of Building
+-- cspell:ignore Deathloom Orbhoarder
 --
 -- Module: Build
 -- Loads and manages the current build.
