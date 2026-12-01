@@ -1,0 +1,29 @@
+# Deathloom fork: smoke test of the headless commands Orbhoarder uses in PoE2
+# (ImpactServer: load, info, impact, gear, loadouts, gems, tree, treeMap, plan, edit,
+# equipped; SyncServer: status, configure). Runs on every PR into dev (incl. the
+# weekly upstream release PR) and on pushes to dev.
+# A red run means an upstream change broke something Orbhoarder depends on:
+# fix it before merging / releasing.
+# Replaces the PoE1 fork's smoke-poe2 job (which copied the files into upstream PoB-PoE2).
+name: Orbhoarder smoke test
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-poe2:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run headless commands against tools/smoke/poe2.xml
+        run: python tools/smoke/smoke_poe2.py

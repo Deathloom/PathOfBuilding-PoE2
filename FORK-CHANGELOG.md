@@ -11,6 +11,13 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 
 ## [Unreleased]
 
+### Added
+- **Orbhoarder headless set** (fork plan step 2), ported from the PoB1 fork at `93934b8` (same files Orbhoarder pins as POB2_HELPER at `ac788f1`, byte-identical): `src/ImpactServer.lua` (build impact, gear, gems, tree, tree map, levelling plan, edit, equipped-from-file for Orbhoarder's PoE2 Build tab and price check), `src/SyncServer.lua` + `src/Modules/BuildSync*.lua` (headless build sharing, PoE2 root `poe2`), `runtime/PoBHeadless.exe` (console host). The PoE2-compat branches in ImpactServer stay as they are for now; they can be simplified later now that the file is native here.
+- **Manifest lists the headless files:** `manifest.cfg` no longer excludes `HeadlessWrapper.lua` and `_SimpleGraphic.def.lua`, so the next `manifest.xml` (made by *Release PoB-PoE2 (master)*) lists HeadlessWrapper.lua, `_SimpleGraphic.def.lua`, ImpactServer.lua, SyncServer.lua, the BuildSync modules and PoBHeadless.exe. Fixes the Orbhoarder 1.0.100 gap ("cannot open HeadlessWrapper.lua": PoB-PoE2's manifest never shipped it) at the source.
+
+### Added (CI)
+- **Orbhoarder smoke test** (`fork-smoke.yml`, `tools/smoke/smoke_poe2.py` + `poe2.xml`): runs every headless command Orbhoarder sends in PoE2, plus an offline SyncServer check, on Windows for each PR into dev, each push to dev and the weekly upstream release branch. Ported from the PoB1 fork's `smoke-poe2` job; runs on this repo directly (no copying into an upstream checkout).
+
 ### Added (CI)
 - **Fork files** (Orbhoarder PoB-PoE2 fork plan, step 1): this file; workflow *Release PoB-PoE2 (master)* (`fork-release.yml`: regenerates `manifest.xml`, checks the Orbhoarder headless files are in it, force-pushes `master`); workflow *Upstream release check* (`upstream-sync.yml`: weekly, opens a PR in this fork that merges the newest PathOfBuilding-PoE2 release into `dev`; never pushes to upstream). Ported from the PoB1 fork at `93934b8`.
 
