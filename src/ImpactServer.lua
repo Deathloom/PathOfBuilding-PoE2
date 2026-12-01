@@ -1,5 +1,5 @@
 -- Path of Building (Deathloom fork): headless "build impact" server.
--- cspell:ignore Deathloom RRGGBB
+-- cspell:ignore Deathloom RRGGBB Orbhoarder perr isvararg
 --
 -- Loads one build and answers "what happens if I equip this item?" questions
 -- for the overlay. It reuses PoB's own item comparison code (the same code that
