@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- cspell:ignore Damageover Gainon Recoupand Dotsand -->
+<!-- cspell:ignore Damageover Gainon Recoupand Dotsand Skilltypespecific -->
 <PathOfBuilding2>
 	<Build ascendClassName="None" mainSocketGroup="1" targetVersion="0_1" characterLevelAutoMode="true" className="Witch" level="33" viewMode="TREE">
 		<PlayerStat value="12.753612" stat="AverageDamage"/>

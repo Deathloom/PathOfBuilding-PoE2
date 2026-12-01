@@ -1,4 +1,4 @@
--- cspell:ignore Deathloom Jugg Syncable
+-- cspell:ignore Deathloom Jugg Syncable dotfolders CONOUT CONIN
 -- Path of Building (Deathloom fork)
 --
 -- Module: Build Sync Core
