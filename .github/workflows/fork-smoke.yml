@@ -1,3 +1,4 @@
+# cspell:ignore Deathloom Orbhoarder
 # Deathloom fork: smoke test of the headless commands Orbhoarder uses in PoE2
 # (ImpactServer: load, info, impact, gear, loadouts, gems, tree, treeMap, plan, edit,
 # equipped; SyncServer: status, configure). Runs on every PR into dev (incl. the

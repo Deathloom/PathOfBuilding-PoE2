@@ -12,7 +12,7 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 ## [Unreleased]
 
 ### Added
-- **Orbhoarder headless set** (fork plan step 2), ported from the PoB1 fork at `93934b8` (same files Orbhoarder pins as POB2_HELPER at `ac788f1`, byte-identical): `src/ImpactServer.lua` (build impact, gear, gems, tree, tree map, levelling plan, edit, equipped-from-file for Orbhoarder's PoE2 Build tab and price check), `src/SyncServer.lua` + `src/Modules/BuildSync*.lua` (headless build sharing, PoE2 root `poe2`), `runtime/PoBHeadless.exe` (console host). The PoE2-compat branches in ImpactServer stay as they are for now; they can be simplified later now that the file is native here.
+- **Orbhoarder headless set** (fork plan step 2), ported from the PoB1 fork at `93934b8` (same code Orbhoarder pins as POB2_HELPER at `ac788f1`; only `cspell:ignore` comment lines added): `src/ImpactServer.lua` (build impact, gear, gems, tree, tree map, levelling plan, edit, equipped-from-file for Orbhoarder's PoE2 Build tab and price check), `src/SyncServer.lua` + `src/Modules/BuildSync*.lua` (headless build sharing, PoE2 root `poe2`), `runtime/PoBHeadless.exe` (console host). The PoE2-compat branches in ImpactServer stay as they are for now; they can be simplified later now that the file is native here.
 - **Manifest lists the headless files:** `manifest.cfg` no longer excludes `HeadlessWrapper.lua` and `_SimpleGraphic.def.lua`, so the next `manifest.xml` (made by *Release PoB-PoE2 (master)*) lists HeadlessWrapper.lua, `_SimpleGraphic.def.lua`, ImpactServer.lua, SyncServer.lua, the BuildSync modules and PoBHeadless.exe. Fixes the Orbhoarder 1.0.100 gap ("cannot open HeadlessWrapper.lua": PoB-PoE2's manifest never shipped it) at the source.
 
 ### Added (CI)

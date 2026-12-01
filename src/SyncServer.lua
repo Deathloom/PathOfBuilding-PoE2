@@ -1,5 +1,5 @@
 -- Path of Building (Deathloom fork): headless build sync for Loot Goblin.
--- cspell:ignore Deathloom FINDDATAW mindepth maxdepth printf loadstring wfopen
+-- cspell:ignore Deathloom Orbhoarder FINDDATAW mindepth maxdepth printf loadstring wfopen
 --
 -- Lets the overlay sign in to GitHub and Pull / Push builds without opening the
 -- PoB window. It reuses PoB's own sync code (Modules/BuildSync*.lua), the same
