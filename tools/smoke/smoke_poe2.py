@@ -31,6 +31,8 @@ reqs = [
     ('info', {}),
     ('impact', {'item': RING}),
     ('gear', {}),
+    ('runes', {'slot': 'Boots'}),
+    ('runes', {'slot': 'Boots', 'socket': 2, 'names': ['Glacial Rune', 'Storm Rune', 'Desert Rune', 'Not A Rune']}, 'runeOptions'),
     ('loadouts', {}),
     ('gems', {}),
     ('tree', {}),
@@ -64,7 +66,12 @@ def nonempty(v):
 CHECKS = {
     'load': lambda r: (r.get('build') or {}).get('className') == 'Witch',
     'impact': lambda r: nonempty(r.get('compares')) and any(s.get('stat') == 'Life' for c in r['compares'] for s in c.get('summary') or []),
-    'gear': lambda r: len(r.get('items') or []) == 3,
+    'gear': lambda r: len(r.get('items') or []) == 3
+                      and any(i.get('sockets') == 2 and 'Sockets: S S' in i.get('text', '') and '(rune)' in i.get('text', '')
+                              for i in r.get('items') or []),
+    'runes': lambda r: r.get('sockets') == 2 and (r.get('runes') or [None])[0] == 'Desert Rune'
+                       and any(s.get('stat') == 'FireResist' for s in ((r.get('current') or [{}])[0].get('summary') or [])),
+    'runeOptions': lambda r: sorted(o.get('name') for o in r.get('options') or []) == ['Desert Rune', 'Glacial Rune', 'Storm Rune'],
     'loadouts': lambda r: nonempty(r.get('loadouts')),
     'gems': lambda r: any(g.get('name') == 'Rolling Slam' for grp in r.get('groups') or [] for g in grp.get('gems') or []),
     'tree': lambda r: nonempty((r.get('tree') or {}).get('nodes')),
