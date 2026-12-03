@@ -954,6 +954,16 @@ local function gameBaseName(item)
 	return (item.baseName:gsub("%s+%b()$", ""))
 end
 
+-- PoE2: the augment in each socket, "None" for an empty one
+local function socketedRunes(item)
+	local out = { }
+	for i = 1, item.itemSocketCount or 0 do
+		local name = item.runes and item.runes[i]
+		out[i] = (type(name) == "string" and name ~= "") and name or "None"
+	end
+	return out
+end
+
 -- The item in the game's Ctrl+C text format (what the overlay's parser and
 -- PoB's own importer both read)
 local function gameItemText(item, mods)
@@ -992,7 +1002,8 @@ local function gameItemText(item, mods)
 	if item.sockets and #item.sockets > 0 then
 		local line = "Sockets: "
 		for i, socket in ipairs(item.sockets) do
-			line = line .. socket.color
+			-- PoE2 sockets have no colour: the game writes "S"
+			line = line .. (socket.color or "S")
 			if item.sockets[i + 1] then
 				line = line .. (socket.group == item.sockets[i + 1].group and "-" or " ")
 			end
@@ -1036,6 +1047,18 @@ local function gameItemText(item, mods)
 			end
 		end
 	end
+	-- PoE2: runes / soul cores socketed in the item, as the game writes them
+	-- (bonded lines left out; PoB works out which augment it was from these)
+	local runeLines = { }
+	for _, modLine in ipairs(item.runeModLines or { }) do
+		if not modLine.bonded then
+			local formatted = itemLib.formatModLine(modLine)
+			if formatted then
+				table.insert(runeLines, stripColours(formatted):gsub("\n", " ") .. " (rune)")
+			end
+		end
+	end
+	section(runeLines)
 	section(byKind.enchant)
 	section(byKind.scourge)
 	section(byKind.implicit)
@@ -1114,6 +1137,9 @@ function handlers.gear()
 				-- What GGG's in-game market search box accepts: names and base types only
 				searchText = (isUnique and item.title) or gameBaseName(item),
 				text = gameItemText(item, mods),
+				-- PoE2: rune / soul core sockets and what's in them ("None" = empty)
+				sockets = (item.itemSocketCount or 0) > 0 and item.itemSocketCount or nil,
+				runes = (item.itemSocketCount or 0) > 0 and socketedRunes(item) or nil,
 			})
 		end
 	end
@@ -1122,6 +1148,142 @@ function handlers.gear()
 		itemSet = itemSet.title or "Default",
 		items = out,
 	}
+end
+
+-- Deathloom fork (Orbhoarder P3, 3 Dec 2026): rune / soul core planner. For one
+-- gear slot of the build: what each socketed augment is worth (that socket
+-- emptied), and, with "socket", what each named augment would do in that socket
+-- instead. PoB compares in the item's own slot, like its tooltip.
+--   {"cmd":"runes","slot":"Body Armour"}
+--   {"cmd":"runes","slot":"Body Armour","socket":2,"names":["Greater Iron Rune",...]}
+local MAX_RUNE_OPTIONS = 40
+
+-- the augments PoB would apply to this item (UpdateRunes' rules)
+local function runeFits(item, name)
+	local rune = data.itemMods.Runes[name]
+	if not rune then
+		return false
+	end
+	local baseType, specificType = item:GetSocketedAugmentTypes()
+	local mod = rune[baseType] or rune[specificType]
+	if not mod then
+		for soulCoreType in pairs(item.socketedSoulCoreTypes or { }) do
+			if rune[soulCoreType] and rune[soulCoreType].type == "SoulCore" then
+				mod = rune[soulCoreType]
+				break
+			end
+		end
+	end
+	if not mod then
+		return false
+	end
+	if (item.rarity == "UNIQUE" or item.rarity == "RELIC") and mod.canSocketInUniqueItems == false then
+		return false
+	end
+	return true, mod
+end
+
+-- the item's raw text with these augments in its sockets
+local function rawWithRunes(item, runes)
+	local lines = { }
+	local i = 0
+	for line in (item:BuildRaw() .. "\n"):gmatch("([^\n]*)\n") do
+		if line:match("^Rune: ") then
+			i = i + 1
+			line = "Rune: " .. (runes[i] or "None")
+		end
+		table.insert(lines, line)
+	end
+	return table.concat(lines, "\n")
+end
+
+-- the compare for the item's own slot (rings: not the other ring)
+local function slotCompare(compares, slot)
+	for _, c in ipairs(compares) do
+		if c.header:find(slot.label, 1, true) or c.header:find(slot.slotName, 1, true) then
+			return c
+		end
+	end
+	return compares[1]
+end
+
+function handlers.runes(req)
+	if not loaded then
+		error("No build loaded")
+	end
+	useLoadout(buildLoadout)
+	local itemsTab = build.itemsTab
+	local itemSet = itemsTab.activeItemSet
+	local slotName = tostring(req.slot or "")
+	local slot
+	for _, s in ipairs(itemsTab.orderedSlots) do
+		if not s.nodeId and s.slotName == slotName then
+			slot = s
+			break
+		end
+	end
+	local itemId = slot and itemSet[slotName] and itemSet[slotName].selItemId
+	local item = itemId and itemId ~= 0 and itemsTab.items[itemId]
+	if not item or not item.base then
+		error("The build has no item in " .. slotName)
+	end
+	local count = item.itemSocketCount or 0
+	local runes = socketedRunes(item)
+	local reply = { slot = slotName, sockets = count, runes = runes, current = { }, options = { } }
+	if count == 0 then
+		return reply
+	end
+	local function compareWith(list)
+		local _, compares = compareItem(rawWithRunes(item, list))
+		local c = slotCompare(compares, slot)
+		return c and { header = c.header, summary = c.summary } or { header = "", summary = { } }
+	end
+	local socket = tonumber(req.socket)
+	if not socket then
+		-- worth of each filled socket: the build with that socket emptied
+		for i = 1, count do
+			if runes[i] ~= "None" then
+				local list = { }
+				for j = 1, count do list[j] = runes[j] end
+				list[i] = "None"
+				reply.current[i] = compareWith(list)
+			else
+				reply.current[i] = { header = "", summary = { } }
+			end
+		end
+		return reply
+	end
+	if socket < 1 or socket > count then
+		error("This item has " .. count .. " socket(s)")
+	end
+	local seen = { }
+	for _, name in ipairs(type(req.names) == "table" and req.names or { }) do
+		if #reply.options >= MAX_RUNE_OPTIONS then
+			break
+		end
+		if type(name) == "string" and not seen[name] and name ~= runes[socket] then
+			seen[name] = true
+			local fits, mod = runeFits(item, name)
+			-- one per item for augments with a limit (most soul cores)
+			local taken = false
+			if fits and mod.limit then
+				for j = 1, count do
+					if j ~= socket and runes[j] == name then taken = true end
+				end
+			end
+			if fits and not taken then
+				local list = { }
+				for j = 1, count do list[j] = runes[j] end
+				list[socket] = name
+				local ok, cmp = pcall(compareWith, list)
+				if ok then
+					cmp.name = name
+					table.insert(reply.options, cmp)
+				end
+			end
+		end
+	end
+	return reply
 end
 
 -- Loadouts: which tree / item set / skill set of the build the overlay
