@@ -12,6 +12,7 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 ## [Unreleased]
 
 ### Added
+- **poe.ninja prices in the unique list** (Orbhoarder B4): when Orbhoarder has poe.ninja prices it writes `runtime/orbhoarder-unique-prices.txt` (its selected league, exalted); the Items tab unique list then shows the cheapest version's price after each name, a "Sort by poe.ninja price" entry, and a tooltip line with the cheapest to dearest price, league and age. Read at most once a minute; no file means the list looks as before. PoB itself never goes online for this. Same change as the PoB1 fork (B4).
 - **Open a build on the Import tab for Orbhoarder** ("Update in PoB", fork plan step 3), ported from the PoB1 fork (`23bcb69` + `9cd20b6`): `--orbhoarder-import "<build>.xml"` at start, or, while PoB-PoE2 is running, a path written to `runtime/orbhoarder-open.txt` (checked once a second, then deleted, so no second window). Local drive paths only (no `\\server` or device paths) and only files whose first 4 KB contain `<PathOfBuilding` (PoE2 files start `<PathOfBuilding2>`). Unsaved changes get the usual save question first. Only the tab is opened: the player still starts the character import.
 
 ### Notes
