@@ -35,3 +35,6 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 
 ### Changed
 - **Updater points at this fork:** `manifest.xml` Source lines and `update_manifest.py` now use `raw.githubusercontent.com/Deathloom/PathOfBuilding-PoE2/{branch}/`.
+
+### Changed
+- **Upstream sync (PoE2 1.0 week):** merged upstream `dev` at `b136aac` (release 0.24.0 plus fixes for PoE2 1.0: Withered, Critical Weakness, same-name base types, Arcane Archery, more uniques). Stopped before upstream #2559 (Node Power cache), which breaks upstream's own TestPowerReport; it comes with the next sync once upstream fixes it. Kept our `manifest.xml` source URL; version 0.24.0. Upstream has no 1.0 tree or Duelist/Shadow data yet.
