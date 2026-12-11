@@ -1,5 +1,5 @@
 -- Path of Building (Deathloom fork): headless "build impact" server.
--- cspell:ignore Deathloom RRGGBB Orbhoarder perr isvararg
+-- cspell:ignore Deathloom RRGGBB Orbhoarder perr isvararg Mobalytics
 --
 -- Loads one build and answers "what happens if I equip this item?" questions
 -- for the overlay. It reuses PoB's own item comparison code (the same code that
@@ -317,6 +317,39 @@ local handlers = { }
 
 function handlers.ping()
 	return { pong = true }
+end
+
+-- Deathloom fork (Orbhoarder, 11 Dec 2026): in-game BuildPlanner .build files (also
+-- Mobalytics' "Download Build File" .zip, unpacked by Orbhoarder) -> PoB build XML, one
+-- loadout per file. Doesn't touch the loaded build.
+-- {"cmd":"buildPlanner","files":[{"name":"Endgame.build","text":"{...json...}"}]}
+function handlers.buildPlanner(req)
+	local BuildImportPoE2 = require("Modules.BuildImportPoE2")
+	if type(req.files) ~= "table" or #req.files == 0 then
+		error("No build planner files")
+	end
+	if #req.files > BuildImportPoE2.MAX_FILES then
+		error("Too many files (at most " .. BuildImportPoE2.MAX_FILES .. ")")
+	end
+	local files, skipped = { }, { }
+	for i, f in ipairs(req.files) do
+		local name = type(f) == "table" and type(f.name) == "string" and f.name:sub(1, 200) or ("file " .. i)
+		local root, err = BuildImportPoE2.Parse(type(f) == "table" and f.text or nil)
+		if root then
+			table.insert(files, { name = name, build = root })
+		else
+			table.insert(skipped, name .. ": " .. tostring(err))
+		end
+	end
+	if #files == 0 then
+		error(skipped[1] or "No build planner files")
+	end
+	local xmlText, report = BuildImportPoE2.ToXml(files)
+	if not xmlText then
+		error(tostring(report))
+	end
+	report.skipped = skipped
+	return { xml = xmlText, report = report }
 end
 
 function handlers.load(req)
