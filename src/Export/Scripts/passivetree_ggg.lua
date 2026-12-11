@@ -1,3 +1,4 @@
+-- cspell:ignore Deathloom
 local basePath = GetWorkDir() .. "/../TreeData/"
 local version = "1_0"
 local path = basePath .. version .. "/"
@@ -269,7 +270,9 @@ for id, node in pairsSortByKey(data.nodes) do
 		["ascendancyName"] = node.ascendancyId and ascendancySearchNameById[node.ascendancyId] or nil,
 		["connections"] = { }
 	}
-	nodeData["stringId"] = nodeData.name
+	-- Deathloom fork: GGG's export has the PassiveSkills id ("projectiles18"); the in-game
+	-- build planner (.build files) and BuildExportPoE2 need it, not the display name
+	nodeData["stringId"] = node.id or nodeData.name
 
 	-- Fix background for ascendancyStart
 	if node.ascendancyId then
