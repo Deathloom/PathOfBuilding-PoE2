@@ -1,5 +1,5 @@
 # Fork changelog
-<!-- cspell:ignore PKCE Deathloom Orbhoarder -->
+<!-- cspell:ignore PKCE Deathloom Orbhoarder maxroll urandom -->
 
 Changes in this fork compared with [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2). Upstream's own changes are in `CHANGELOG.md` / `changelog.txt`. Those files are left as upstream has them.
 
@@ -19,6 +19,7 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 - **CLAUDE.md** with the Orbhoarder rules for Claude sessions (git, GGG, art and data-source rules, plugin use, checks, pin flow). Docs only.
 - **poe.ninja prices in the unique list** (Orbhoarder B4): when Orbhoarder has poe.ninja prices it writes `runtime/orbhoarder-unique-prices.txt` (its selected league, exalted); the Items tab unique list then shows the cheapest version's price after each name, a "Sort by poe.ninja price" entry, and a tooltip line with the cheapest to dearest price, league and age. Read at most once a minute; no file means the list looks as before. PoB itself never goes online for this. Same change as the PoB1 fork (B4).
 - **Open a build on the Import tab for Orbhoarder** ("Update in PoB", fork plan step 3), ported from the PoB1 fork (`23bcb69` + `9cd20b6`): `--orbhoarder-import "<build>.xml"` at start, or, while PoB-PoE2 is running, a path written to `runtime/orbhoarder-open.txt` (checked once a second, then deleted, so no second window). Local drive paths only (no `\\server` or device paths) and only files whose first 4 KB contain `<PathOfBuilding` (PoE2 files start `<PathOfBuilding2>`). Unsaved changes get the usual save question first. Only the tab is opened: the player still starts the character import.
+- **Upstream 0.25.0 synced (PoE2 1.0 passive tree):** upstream `dev` at `9a094f8` merged, which adds `TreeData/1_0` and 1.0 mod/ascendancy support, so builds exported for the 1.0 tree (for example maxroll guides after their launch update) load. `manifest.xml` keeps the fork Source lines; the release workflow regenerates the file list.
 
 ### Notes
 - **Self-update needs no Lua change here.** In the PoB1 fork, PR #19 had to re-enable PoB's updater inside its *bundled mode*. Orbhoarder runs PoB-PoE2 in its normal mode (builds and settings in `Documents\Path of Building (PoE2)`, shared with a normal install), so PoB-PoE2's stock updater stays on and reads the Source lines of the installed `manifest.xml`, which now point at this fork (step 1). Bundled mode is deliberately not ported: it would move PoE2 players' builds folder.
