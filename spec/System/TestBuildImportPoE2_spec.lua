@@ -1,4 +1,4 @@
--- cspell:ignore Deathloom ASCPATH
+-- cspell:ignore Deathloom ASCPATH Shockburst
 -- Deathloom fork: in-game BuildPlanner (.build) import, the reverse of BuildExportPoE2
 local BuildImportPoE2 = require("Modules.BuildImportPoE2")
 local BuildExportPoE2 = require("Modules.BuildExportPoE2")
@@ -137,5 +137,99 @@ describe("PoE2 BuildPlanner import", function()
 			assert.is_true(ids[id], id)
 		end
 		assert.are.equal("Duelist1", exported.ascendancy)
+	end)
+	it("exports one planner file per imported loadout, matching the imported files", function()
+		local shroud = [[{ "name":"Lvl 23-46 - Test Cyclone", "passives":[PATH],
+			"skills":[{"id":"Metadata/Items/Gems/SkillGemShroud","level_interval":[23,46]},
+				{"id":"Metadata/Items/Gems/SkillGemEngage","level_interval":[23,46]}], "inventory_slots":[] }]]
+		local xmlText = BuildImportPoE2.ToXml({
+			{ name = "Lvl 1-23 - Test Cyclone.build", build = BuildImportPoE2.Parse(withPath(levelling)) },
+			{ name = "Lvl 23-46 - Test Cyclone.build", build = BuildImportPoE2.Parse(withPath(shroud)) },
+			{ name = "Endgame - Test Cyclone.build", build = BuildImportPoE2.Parse(withPath(endgame)) },
+		})
+		loadBuildFromXML(xmlText, "export test")
+		-- an unknown gem stays unknown, not loosely matched to another gem
+		local unknown = 0
+		for _, skillSet in pairs(build.skillsTab.skillSets) do
+			for _, group in ipairs(skillSet.socketGroupList) do
+				for _, gem in ipairs(group.gemList) do
+					if gem.nameSpec:find("(not in PoB yet)", 1, true) then
+						unknown = unknown + 1
+						assert.is_nil(gem.gemData, gem.nameSpec)
+					end
+				end
+			end
+		end
+		assert.is_true(unknown >= 1)
+
+		local files = BuildExportPoE2.ExportAll(build, { name = "Test Cyclone", author = "Tester" })
+		assert.are.equal(3, #files)
+		local byName = { }
+		for _, file in ipairs(files) do
+			assert.truthy(file.fileName:match("%.build$"))
+			byName[file.fileName] = BuildImportPoE2.Parse(file.text)
+			assert.is_table(byName[file.fileName], file.fileName)
+		end
+		for name, root in pairs(byName) do
+			for _, skill in ipairs(root.skills) do
+				assert.is_nil(skill.id:find("ShockburstRounds", 1, true), name)
+				assert.is_nil(skill.id:find("Disengage", 1, true), name)
+				assert.is_nil(skill.id:find("NotInThisVersion", 1, true), name)
+			end
+		end
+
+		local out
+		for name, root in pairs(byName) do
+			if name:find("Endgame", 1, true) then out = root end
+		end
+		assert.is_table(out)
+		assert.are.equal("Duelist1", out.ascendancy)
+		local tree = main:LoadTree(latestTreeVersion)
+		local ids = { }
+		for _, passive in ipairs(out.passives) do
+			ids[passive.id] = true
+			assert.is_nil(passive.weapon_set)
+		end
+		for _, node in pairs(tree.nodes) do
+			if node.isAscendancyStart or node.type == "ClassStart" or node.type == "AscendClassStart" then
+				assert.is_nil(ids[node.stringId or ""], "start node " .. tostring(node.stringId))
+			end
+		end
+		for _, id in ipairs(duelistPath(6)) do assert.is_true(ids[id], id) end
+
+		local leap
+		for _, skill in ipairs(out.skills) do
+			if skill.id == "Metadata/Items/Gems/SkillGemLeapSlam" then leap = skill end
+		end
+		assert.is_table(leap)
+		assert.is_nil(leap.level_interval)
+		local supports = { }
+		for _, sup in ipairs(leap.support_skills or { }) do supports[type(sup) == "table" and sup.id or sup] = true end
+		assert.is_true(supports["Metadata/Items/Gems/SupportGemRageThree"])
+
+		local slots = { }
+		for _, slot in ipairs(out.inventory_slots) do
+			assert.is_number(slot.slot_y)
+			slots[slot.inventory_id .. ":" .. slot.slot_x] = slot
+		end
+		assert.are.equal("The Taming", slots["Ring1:0"].unique_name)
+		assert.are.same({ 45, 100 }, slots["Weapon1:0"].level_interval)
+		assert.truthy(slots["Weapon1:0"].additional_text:find("Keen Greatsword", 1, true))
+		assert.are.equal("Any Charm", slots["Flask1:2"].additional_text)
+	end)
+
+	it("reads level ranges from labels and slot notes", function()
+		assert.are.same({ 1, 23 }, BuildExportPoE2.LevelInterval("Lvl 1-23"))
+		assert.are.same({ 46, 65 }, BuildExportPoE2.LevelInterval("Level 46 - 65 mapping"))
+		assert.are.same({ 58, 100 }, BuildExportPoE2.LevelInterval("Lvl 58+"))
+		assert.is_nil(BuildExportPoE2.LevelInterval("Lvl 1-100"))
+		assert.is_nil(BuildExportPoE2.LevelInterval("Lvl 30-10"))
+		assert.is_nil(BuildExportPoE2.LevelInterval("Main skill"))
+		local text, interval, unique = BuildExportPoE2.ParseSlotNote("From level 45: Keen Greatsword")
+		assert.are.equal("Keen Greatsword", text)
+		assert.are.same({ 45, 100 }, interval)
+		assert.is_nil(unique)
+		text, interval, unique = BuildExportPoE2.ParseSlotNote("Unique: The Taming")
+		assert.are.equal("The Taming", unique)
 	end)
 end)

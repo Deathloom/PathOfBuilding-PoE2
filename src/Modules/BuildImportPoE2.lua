@@ -9,7 +9,7 @@
 -- data.buildFileInventorySlotMap. Items in a .build are only text, so they become slot
 -- notes and the build's Notes, not real items.
 -- See: https://www.pathofexile.com/developer/docs/game#buildplanner
--- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality
+-- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality Shockburst
 
 local ipairs = ipairs
 local pairs = pairs
@@ -132,7 +132,9 @@ local function gemAttribs(gameId, text, isSupport)
 		elem = "Gem",
 		attrib = {
 			gemId = gameId,
-			nameSpec = gemData and gemData.nameSpec or prettyGemName(gameId),
+			-- Deathloom fork: PoB matches an unknown gem by a loose name search, which turned
+			-- Shroud into Shockburst Rounds and Engage into Disengage; the note keeps it unmatched
+			nameSpec = gemData and gemData.nameSpec or (prettyGemName(gameId) .. " (not in PoB yet)"),
 			skillId = gemData and gemData.grantedEffectId or nil,
 			level = tostring(m_min(40, m_max(1, level or (isSupport and 1 or 20)))),
 			quality = tostring(m_min(30, m_max(0, quality or 0))),
@@ -145,6 +147,13 @@ local function slotNames()
 	local bySlot = { }
 	for pobSlot, mapping in pairs(data.buildFileInventorySlotMap) do
 		bySlot[mapping.id .. ":" .. tostring(mapping.slot_x or 0)] = pobSlot
+	end
+	-- Deathloom fork (12 Dec 2026): Mobalytics' files put charms in "Charm1" (slot_x 0-2);
+	-- GGG's slot table has them in Flask1 at slot_x 2-4
+	for i = 1, 3 do
+		if data.buildFileInventorySlotMap["Charm " .. i] then
+			bySlot["Charm1:" .. (i - 1)] = bySlot["Charm1:" .. (i - 1)] or ("Charm " .. i)
+		end
 	end
 	return bySlot
 end

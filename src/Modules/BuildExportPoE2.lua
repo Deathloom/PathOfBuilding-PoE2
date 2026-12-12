@@ -4,6 +4,12 @@
 -- Serialises one loadout of the current build into a .build JSON file the
 -- in-game BuildPlanner can load.
 -- See: https://www.pathofexile.com/developer/docs/game
+-- Deathloom fork (Orbhoarder, 12 Dec 2026): closer to the files GGG's planner and guide
+-- sites write (no class/ascendancy start nodes, weapon_set only for weapon-set points,
+-- slot_y, unique_name, level_interval from "Lvl 1-23" skill labels, "From level N:" slot
+-- notes and item level requirements), passives in a stable order, one file per tree when
+-- a build has no loadouts, and no crash on gems PoB doesn't know.
+-- cspell:ignore Deathloom Orbhoarder
 
 local ipairs = ipairs
 local pairs = pairs
@@ -13,6 +19,7 @@ local t_insert = table.insert
 local t_concat = table.concat
 local t_sort = table.sort
 local s_format = string.format
+local m_floor = math.floor
 
 local dkjson = require "dkjson"
 
@@ -68,6 +75,20 @@ local function buildAscendancy(spec)
 	return asc.internalId
 end
 
+-- Deathloom fork: "Lvl 1-23", "Level 46-65", "lvl 31+" -> { from, to }
+function M.LevelInterval(text)
+	if type(text) ~= "string" then return nil end
+	local from, to = text:match("[Ll][Ee]?[Vv][Ee]?[Ll]%.?%s*(%d+)%s*[-\226\128\147]+%s*(%d+)")
+	if not from then
+		from = text:match("[Ll][Ee]?[Vv][Ee]?[Ll]%.?%s*(%d+)%s*%+")
+		to = from and 100
+	end
+	from, to = tonumber(from), tonumber(to)
+	if not from or not to or from < 1 or to > 100 or from > to then return nil end
+	if from == 1 and to == 100 then return nil end
+	return { from, to }
+end
+
 local function buildPassives(spec)
 	local out = {}
 	if not spec or not spec.allocNodes then return out end
@@ -76,15 +97,22 @@ local function buildPassives(spec)
 		local idStr = type(node) == "table" and node.stringId
 		-- Skip cluster-jewel synthetic subgraph nodes; they aren't in the
 		-- vanilla PassiveSkills table the loader looks up.
-		if idStr and type(nodeId) == "number" and nodeId < 65536 then
+		-- Deathloom fork: class and ascendancy starts are free, planner files leave them out
+		local isStart = type(node) == "table" and (node.type == "ClassStart" or node.type == "AscendClassStart" or node.isAscendancyStart)
+		if idStr and not isStart and type(nodeId) == "number" and nodeId < 65536 then
 			local note = notes[nodeId]
-			local obj = { id = idStr, weapon_set = node.allocMode }
+			local obj = { id = idStr }
+			-- Deathloom fork: only weapon-set points carry weapon_set (1 or 2)
+			if node.allocMode and node.allocMode ~= 0 then
+				obj.weapon_set = node.allocMode
+			end
 			if note and note ~= "" then
 				obj.additional_text = note
 			end
 			t_insert(out, obj)
 		end
 	end
+	t_sort(out, function(a, b) return a.id < b.id end)
 	return out
 end
 
@@ -144,15 +172,41 @@ local function buildSkills(skillSet)
 				-- inactive skill sets don't have a display skill list so we need to make one
 				activeGem = activeSkillGems(group)[activeIdx]
 			end
+			-- Deathloom fork: only export a skill the group itself holds as an active gem.
+			-- When the group's real active gem isn't in PoB's data (an unknown or newer gem),
+			-- the display list falls through to another skill (for example one a support grants),
+			-- which would put the wrong skill in the planner file.
+			if activeGem then
+				local pos
+				for i, gem in ipairs(group.gemList) do
+					if gem == activeGem then pos = i break end
+				end
+				if not pos or activeGem.gemData?.grantedEffect?.support then
+					activeGem = nil
+				else
+					for i = 1, pos - 1 do
+						local gem = group.gemList[i]
+						if not gem.gemData and (gem.nameSpec or ""):match("%S") then
+							activeGem = nil
+							break
+						end
+					end
+				end
+				if not activeGem then
+					ConPrintf("[PoE2Export] skipping group '%s': its active gem isn't in PoB's data", tostring(group.label or "?"))
+				end
+			end
 			if not activeGem then continue end
 			local activeId = activeGem.gemData?.gameId
 			if activeId then
 				local entry = { id = activeId }
+				-- Deathloom fork: a "Lvl 1-23" group label is the level range for the skill
+				entry.level_interval = M.LevelInterval(group.label)
 				local activeText = gemAdditionalText(activeGem, false)
 				if activeText then entry.additional_text = activeText end
 				local supports = {}
 				for _, gem in ipairs(group.gemList) do
-					if gem ~= activeGem and gem.enabled ~= false and gem.gemData?.grantedEffect.support then
+					if gem ~= activeGem and gem.enabled ~= false and gem.gemData?.grantedEffect?.support then
 						local supId = gem.gemData?.gameId
 						if supId then
 							local supText = gemAdditionalText(gem, true)
@@ -227,6 +281,33 @@ function M.ItemAdditionalText(item)
 	return text
 end
 
+-- Deathloom fork: a slot note "From level 45: Keen Greatsword" (what BuildImportPoE2
+-- writes for a level_interval) and "Unique: Blood Price" (for unique_name). Returns
+-- text (or nil), level_interval (or nil), unique name (or nil).
+function M.ParseSlotNote(note)
+	if type(note) ~= "string" or note == "" then return nil end
+	local interval
+	local from, rest = note:match("^[Ff]rom level (%d+):%s*(.*)$")
+	if from and tonumber(from) and tonumber(from) > 1 and tonumber(from) <= 100 then
+		interval = { tonumber(from), 100 }
+		note = rest
+	end
+	local unique, after = note:match("^Unique:%s*([^\n]+)\n?(.*)$")
+	if unique then
+		unique = unique:gsub("%s+$", "")
+		note = after
+	end
+	return (note ~= "" and note or nil), interval, unique
+end
+
+local function itemLevel(item)
+	local req = item and item.requirements
+	local level = req and tonumber(req.level or req.naturalLevel)
+	if level and level > 1 and level <= 100 then
+		return { m_floor(level), 100 }
+	end
+end
+
 local function buildItems(itemsTab, itemSet, useGeneratedItemText)
 	local out = {}
 	if not itemsTab or not itemSet then return out end
@@ -239,15 +320,34 @@ local function buildItems(itemsTab, itemSet, useGeneratedItemText)
 			local entry = {
 				inventory_id = mapping.id,
 				slot_x = mapping.slot_x,
+				-- Deathloom fork: GGG's and the guide sites' files always have slot_y
+				slot_y = mapping.slot_y or 0,
 			}
-			-- the unique_name field shows a larger header when you don't have the matching unique
-			-- equipped in the slot, but since we show the full item name in the additional
-			-- text, it doesn't really do anything useful here
-			entry.additional_text = note or M.ItemAdditionalText(item)
+			if note then
+				local text, interval, unique = M.ParseSlotNote(note)
+				entry.additional_text = text
+				entry.level_interval = interval
+				entry.unique_name = unique
+			else
+				-- Deathloom fork: unique_name lets the planner match the unique by name;
+				-- the item's level requirement is when it can be worn
+				if item.rarity == "UNIQUE" and item.title and item.title ~= "" then
+					entry.unique_name = item.title
+				end
+				entry.additional_text = M.ItemAdditionalText(item)
+				entry.level_interval = itemLevel(item)
+			end
 
-			t_insert(out, entry)
+			if entry.additional_text or entry.unique_name then
+				t_insert(out, entry)
+			end
 		end
 	end
+	-- Deathloom fork: stable order (inventory, then slot)
+	t_sort(out, function(a, b)
+		if a.inventory_id ~= b.inventory_id then return a.inventory_id < b.inventory_id end
+		return (a.slot_x or 0) < (b.slot_x or 0)
+	end)
 	return out
 end
 
@@ -266,7 +366,8 @@ function M.GetLoadouts(build)
 	if not (build.treeTab and build.skillsTab and build.itemsTab) then return out end
 	build:SyncLoadouts(true)
 	for _, displayName in ipairs(build.controls.buildLoadouts.list) do
-		if not displayName:find("^%^7%^7") then
+		-- Deathloom fork: SyncLoadouts leaves "No Loadouts" in the list when there are none
+		if not displayName:find("^%^7%^7") and displayName ~= "No Loadouts" then
 			local loadout = build:GetLoadoutByName(displayName)
 			local plainName = displayName:gsub(" {.-}$", "")
 			t_insert(out, {
@@ -277,6 +378,35 @@ function M.GetLoadouts(build)
 				itemSetId = loadout?.itemSetId,
 			})
 		end
+	end
+	return out
+end
+
+-- Deathloom fork: what to export for a whole build. Its loadouts; with none, one file per
+-- passive tree (the guide's stages, "Lvl 1-23" and so on) with the skill set and item set
+-- of the same title, else the active ones.
+function M.GetExportSelections(build)
+	local loadouts = M.GetLoadouts(build)
+	if #loadouts > 0 then return loadouts end
+	local out = {}
+	local treeTab, skillsTab, itemsTab = build.treeTab, build.skillsTab, build.itemsTab
+	if not (treeTab and skillsTab and itemsTab) then return out end
+	local function byTitle(sets, orderList, title, fallback)
+		for _, id in ipairs(orderList or {}) do
+			local set = sets[id]
+			if set and (set.title or "Default") == title then return id end
+		end
+		return fallback
+	end
+	for index, spec in ipairs(treeTab.specList) do
+		local title = spec.title or "Default"
+		t_insert(out, {
+			name = title,
+			fileName = title,
+			specIndex = index,
+			skillSetId = byTitle(skillsTab.skillSets, skillsTab.skillSetOrderList, title, skillsTab.activeSkillSetId),
+			itemSetId = byTitle(itemsTab.itemSets, itemsTab.itemSetOrderList, title, itemsTab.activeItemSetId),
+		})
 	end
 	return out
 end
@@ -330,7 +460,7 @@ end
 function M.WriteAllLoadouts(build, basePath, metadata, loadouts)
 	local written = {}
 	local errors = {}
-	loadouts = loadouts or M.GetLoadouts(build)
+	loadouts = loadouts or M.GetExportSelections(build)
 	if #loadouts == 0 then
 		return written, { "This build has no passive trees to export." }
 	end
@@ -364,4 +494,33 @@ function M.WriteAllLoadouts(build, basePath, metadata, loadouts)
 	end
 	return written, errors
 end
+-- Deathloom fork: every loadout (or tree) as { fileName, text }, for Orbhoarder's
+-- "Save as Build Planner files" (ImpactServer buildPlannerExport). Nothing is written.
+function M.ExportAll(build, metadata)
+	metadata = metadata or {}
+	local buildName = (metadata.name and metadata.name ~= "") and metadata.name
+		or ((build.buildName and build.buildName ~= "") and build.buildName or "Unnamed")
+	local selections = M.GetExportSelections(build)
+	local files, seen = {}, {}
+	for _, selection in ipairs(selections) do
+		local single = #selections == 1
+		local name = single and buildName or s_format("%s - %s", buildName, selection.name)
+		local json, err = M.Export(build, {
+			name = name,
+			author = metadata.author,
+			description = metadata.description,
+		}, selection)
+		if not json then return nil, err end
+		local fileName = safeFilename(single and buildName or (buildName .. " - " .. (selection.fileName or selection.name))):sub(1, 150)
+		local base, n = fileName, 2
+		while seen[fileName:lower()] do
+			fileName = base .. " (" .. n .. ")"
+			n = n + 1
+		end
+		seen[fileName:lower()] = true
+		t_insert(files, { fileName = fileName .. ".build", text = json, loadout = selection.name })
+	end
+	return files
+end
+
 return M

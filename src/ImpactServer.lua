@@ -352,6 +352,36 @@ function handlers.buildPlanner(req)
 	return { xml = xmlText, report = report }
 end
 
+-- Deathloom fork (Orbhoarder, 12 Dec 2026): a PoB-PoE2 build -> in-game BuildPlanner
+-- .build files (BuildExportPoE2), one per loadout, or per passive tree when the build has
+-- no loadouts. Loads the given build like "load" (so the caller reloads its own build
+-- afterwards) and returns the files' text; Orbhoarder writes them.
+-- {"cmd":"buildPlannerExport","xml":"<PathOfBuilding2>...","name":"Cyclone","author":"..."}
+function handlers.buildPlannerExport(req)
+	local BuildExportPoE2 = require("Modules.BuildExportPoE2")
+	if type(req.xml) ~= "string" or req.xml == "" then
+		error("buildPlannerExport needs 'xml'")
+	end
+	local name = type(req.name) == "string" and req.name:sub(1, 100) or nil
+	handlers.load({ xml = req.xml, name = name or "Build" })
+	build.SyncLoadouts = origSyncLoadouts
+	local ok, files, err = pcall(BuildExportPoE2.ExportAll, build, {
+		name = name,
+		author = type(req.author) == "string" and req.author:sub(1, 100) or nil,
+	})
+	build.SyncLoadouts = function() end
+	if not ok then
+		error(tostring(files))
+	end
+	if not files then
+		error(tostring(err))
+	end
+	if #files == 0 then
+		error("This build has no passive trees to export")
+	end
+	return { files = files }
+end
+
 function handlers.load(req)
 	local xml = req.xml
 	if not xml and req.path then
@@ -439,11 +469,20 @@ local function removeLive()
 		if liveLoadout.spec ~= buildLoadout.spec and treeTab.specList[liveLoadout.spec] then
 			table.remove(treeTab.specList, liveLoadout.spec)
 		end
+		-- Deathloom fork (12 Dec 2026): take the live sets out of the order lists too; a
+		-- dangling id there broke PoB's loadout list (SyncLoadouts) afterwards
+		local function dropId(list, id)
+			for i = #list, 1, -1 do
+				if list[i] == id then table.remove(list, i) end
+			end
+		end
 		if liveLoadout.skillSet ~= buildLoadout.skillSet then
 			skillsTab.skillSets[liveLoadout.skillSet] = nil
+			dropId(skillsTab.skillSetOrderList, liveLoadout.skillSet)
 		end
 		if liveLoadout.itemSet ~= buildLoadout.itemSet then
 			itemsTab.itemSets[liveLoadout.itemSet] = nil
+			dropId(itemsTab.itemSetOrderList, liveLoadout.itemSet)
 		end
 	end
 	local old = { }
