@@ -268,7 +268,8 @@ for id, node in pairsSortByKey(data.nodes) do
 		["isMultipleChoiceVariant"] = node.isMultipleChoiceVariant,
 		["isFreeAllocate"] = node.isFree,
 		["ascendancyName"] = node.ascendancyId and ascendancySearchNameById[node.ascendancyId] or nil,
-		["connections"] = { }
+		["connections"] = { },
+		["stringId"] = node.id
 	}
 	-- Deathloom fork: GGG's export has the PassiveSkills id ("projectiles18"); the in-game
 	-- build planner (.build files) and BuildExportPoE2 need it, not the display name
@@ -419,11 +420,23 @@ for id, node in pairsSortByKey(data.nodes) do
 
 	-- build unlock constraint
 	if node.unlockConstraint ~= nil then
+		-- Variant effects share the ID space with ordinary passives but aren't nodes.
+		-- Resolve them through the adjacent choice node.
+		for _, linkedId in ipairs(node.out or {}) do
+			local linkedNode = data.nodes[linkedId]
+			for _, variant in ipairs(linkedNode and linkedNode.variantEffects or {}) do
+				if #node.unlockConstraint.nodes == 1 and node.unlockConstraint.nodes[1] == variant.effect then
+					nodeData.variantRequirement = { nodeId = tonumber(linkedId), effectId = variant.effect }
+				end
+			end
+		end
 		-- Since 1.0 constraints may reference nodes missing from the export: keep only existing ones
 		local constraintNodes = { }
 		for _, constraintId in ipairs(node.unlockConstraint.nodes) do
 			local target = data.nodes[tostring(constraintId)]
-			if target and target.id ~= nil then
+			if nodeData.variantRequirement and constraintId == nodeData.variantRequirement.effectId then
+				-- Handled through the linked multiple-choice node.
+			elseif target and target.id ~= nil then
 				table.insert(constraintNodes, constraintId)
 			else
 				printf("Dropping missing unlockConstraint node " .. constraintId .. " for " .. nodeId)
@@ -437,6 +450,11 @@ for id, node in pairsSortByKey(data.nodes) do
 		end
 	end
 
+	-- The export links the four non-allocatable Warband previews to Lessons in War.
+	if node.id:match("^AscendancyDuelist1BlankNotable%d") then
+		nodeData.variantRequirement = { nodeId = tonumber(node["in"][1]) }
+	end
+
 	-- Oracle style art only for ascendancy-bound (Oracle) constraints
 	if nodeData["unlockConstraint"] and node.unlockConstraint.ascendancy then
 		nodeData["connectionArt"] = "CharacterPlanned"
@@ -448,6 +466,14 @@ for id, node in pairsSortByKey(data.nodes) do
 				["unalloc"] = "OracleFrameUnallocated",
 			}
 		end
+	end
+
+	-- Shared nodes do not necessarily have an explicit override in GGG's tree data
+	local replacement = ascendancyReplacements[nodeData.ascendancyName]
+	if replacement then
+		nodeData.isSwitchable = true
+		nodeData.options = nodeData.options or { }
+		nodeData.options[replacement] = { ascendancyName = replacement }
 	end
 
 	orbitsConstants[node.orbit + 1] = math.max(orbitsConstants[node.orbit + 1] or 1, node.orbitIndex)
