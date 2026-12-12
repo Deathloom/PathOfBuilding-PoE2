@@ -11,6 +11,9 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 
 ## [Unreleased]
 
+### Removed (CI)
+- **Upstream-only workflows `backport.yml` (*Port changes to PoB1*) and `beta.yml` (*Push beta branch*)** deleted from this fork. *Port changes to PoB1* runs when any PR closes and sends the change to the PoE1 repo with an upstream maintainer's token (`WIRES77_PAT`) that this fork doesn't have; here it ended in "startup failure" on every merged PR and GitHub mailed each one. *Push beta branch* builds upstream's weekly beta from the newest tag; this fork was copied without tags, so it failed every Tuesday ("No names found"). The fork's own release is *Release PoB-PoE2 (master)*. If an upstream release later edits either file, the *Upstream release check* merge shows it as a conflict: keep the file deleted.
+
 ### Fixed
 - **Ctrl+click on a link in a text field only opens web links:** it handed the whole text to the system's "open", so a shared build's notes could start a `file://` path or another protocol handler. Now only the `http(s)` link under the click (else the first one in the text) is opened. (#8)
 - **Sign-in with the Path of Exile account uses secure random numbers:** the PKCE code verifier and state were made with `math.random` seeded by the clock, so they could be guessed. They now come from the system's secure random source (`BCryptGenRandom` on Windows, `/dev/urandom` elsewhere) and the sign-in fails rather than fall back to the weak generator. (#7)
