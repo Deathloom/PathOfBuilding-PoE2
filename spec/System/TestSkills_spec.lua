@@ -157,13 +157,13 @@ describe("TestSkills", function()
 	end)
 
 	it("applies Fire Mastery level to Apocalypse through the source gem tag", function()
-		build.skillsTab:PasteSocketGroup("Apocalypse 20/0  1\nFire Mastery 1/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:ApocalypsePlayer Apocalypse 20/0  1\nFire Mastery 1/0  1")
 		runCallback("OnFrame")
 		assertGemSupportLevel("Apocalypse", 1, 4)
 	end)
 
 	it("evaluates conditional gem levels using the source gem support count", function()
-		build.skillsTab:PasteSocketGroup("Apocalypse 20/0  1\nFire Mastery 1/0  1\nUhtred's Omen 1/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:ApocalypsePlayer Apocalypse 20/0  1\nFire Mastery 1/0  1\nUhtred's Omen 1/0  1")
 		runCallback("OnFrame")
 		assertGemSupportLevel("Apocalypse", 3, 4)
 	end)
@@ -227,8 +227,8 @@ describe("TestSkills", function()
 		assert.is_nil(stats["alchemists_boon_cast_speed_granted_+%_during_mana_flask"])
 
 		stats = calcLib.buildSkillInstanceStats(skillInstance, grantedEffect, statSet, true)
-		assert.are.equals(20, stats["alchemists_boon_attack_speed_granted_+%_during_life_flask"])
-		assert.are.equals(20, stats["alchemists_boon_cast_speed_granted_+%_during_mana_flask"])
+		assert.is_true(stats["alchemists_boon_attack_speed_granted_+%_during_life_flask"] > 0)
+		assert.is_true(stats["alchemists_boon_cast_speed_granted_+%_during_mana_flask"] > 0)
 	end)
 
 	it("describes quality stats from secondary skill stat sets", function()
@@ -557,7 +557,20 @@ describe("TestSkills", function()
 	end)
 
 	it("applies active skill reservation multiplier to linked buff spirit reservation", function()
-		build.skillsTab:PasteSocketGroup("Purity of Fire 20/0  1\nVitality II 1/0  1\n")
+		local gems = "skillId:PurityOfFirePlayer Purity of Fire 20/0  1\nVitality II 1/0  1\n"
+		build.skillsTab:PasteSocketGroup(gems)
+		runCallback("OnFrame")
+		assert.is_true(build.calcsTab.mainOutput.SpiritReserved > 0)
+
+		-- Purity no longer has a built-in reservation multiplier.
+		local level = data.skills.PurityOfFirePlayer.levels[20]
+		local original = level.reservationMultiplier
+		finally(function()
+			level.reservationMultiplier = original
+		end)
+		level.reservationMultiplier = -100
+		newBuild()
+		build.skillsTab:PasteSocketGroup(gems)
 		runCallback("OnFrame")
 
 		assert.are.equals(0, build.calcsTab.mainOutput.SpiritReserved)
@@ -566,9 +579,9 @@ describe("TestSkills", function()
 	it("Keeps Virtuous armour scaling during Full DPS loop", function()
 		build.itemsTab:CreateDisplayItemFromRaw("New Item\nRazor Quarterstaff\nQuality: 0")
 		build.itemsTab:AddDisplayItem()
-		build.skillsTab:PasteSocketGroup("Virtuous Barrier 20/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:VirtuousBarrierPlayer Virtuous Barrier 20/0  1")
 		build.skillsTab:PasteSocketGroup("Falling Thunder 20/0  1")
-		build.skillsTab:PasteSocketGroup("Quarterstaff Strike 20/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1")
 		build.mainSocketGroup = 3
 		runCallback("OnFrame")
 
@@ -712,6 +725,26 @@ describe("TestSkills", function()
 		assert.are.equals(0, build.calcsTab.mainOutput.ManaCost)
 	end)
 
+	it("Gem Studded applies every most numerous support colour", function()
+		build.configTab.input.customMods = "Skills Cost Life instead of Mana\nBlue: Skills have 30% less cost"
+		build.configTab:BuildModList()
+		build.skillsTab:PasteSocketGroup("Ball Lightning 1/0  1\n")
+		runCallback("OnFrame")
+		local conditions = build.calcsTab.mainEnv.modDB.conditions
+		assert.is_not_true(conditions.MostNumerousRedSocketedSupports)
+		assert.is_not_true(conditions.MostNumerousGreenSocketedSupports)
+		assert.is_not_true(conditions.MostNumerousBlueSocketedSupports)
+		assert.are.equals(9, build.calcsTab.mainOutput.LifeCost)
+
+		build.skillsTab:PasteSocketGroup("Fireball 1/0  1\nAftershock I 1/0  1\nControlled Destruction 1/0  1\n")
+		runCallback("OnFrame")
+		conditions = build.calcsTab.mainEnv.modDB.conditions
+		assert.is_true(conditions.MostNumerousRedSocketedSupports)
+		assert.is_not_true(conditions.MostNumerousGreenSocketedSupports)
+		assert.is_true(conditions.MostNumerousBlueSocketedSupports)
+		assert.are.equals(7, build.calcsTab.mainOutput.LifeCost)
+	end)
+
 	it("Test socket group pasting with corruption levels and count", function()
 		build.skillsTab:PasteSocketGroup("Wave of Frost 20/0  3 C+1\n Culmination I 1/0  1")
 		assert.are.equals(3, build.skillsTab.socketGroupList[1].gemList[1].count)
@@ -732,6 +765,27 @@ describe("TestSkills", function()
 		assert.are.equals(2, build.skillsTab.socketGroupList[1].gemList[2].count)
 		assert.are.equals(true, build.skillsTab.socketGroupList[1].gemList[2].corrupted)
 		assert.are.equals(-1, build.skillsTab.socketGroupList[1].gemList[2].corruptLevel)
+	end)
+
+	it("Support granted skills don't inherit the corruption level of the supported gem", function()
+		local function doomBlastLevel(corruption)
+			newBuild()
+			build.skillsTab:PasteSocketGroup("Despair 20/0  1" .. corruption .. "\nImpending Doom 1/0  1")
+			runCallback("OnFrame")
+			local levels = { }
+			for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+				levels[skill.activeEffect.grantedEffect.name] = skill.activeEffect.level
+			end
+			return levels["Despair"], levels["Doom Blast"]
+		end
+
+		local despair, doomBlast = doomBlastLevel("")
+		local corruptedDespair, corruptedDoomBlast = doomBlastLevel(" C+1")
+
+		assert.are.equals(despair + 1, corruptedDespair)
+		assert.are.equals(doomBlast, corruptedDoomBlast)
+		assert.are.equals(despair, doomBlast)
+		assert.are.equals(corruptedDespair - 1, corruptedDoomBlast)
 	end)
 
 	it("Fractional skill count scales Full DPS", function()
@@ -802,14 +856,15 @@ describe("TestSkills", function()
 		runCallback("OnFrame")
 		local heightenedChargesTotalDPS = build.calcsTab.mainOutput.TotalDPS
 		assert.True(baseTotalDPS < heightenedChargesTotalDPS)
-		assert.are.equals(20, build.calcsTab.calcsEnv.player.activeSkillList[1].skillModList:GetMultiplier("ConsumedFrenzyChargeEffect", build.calcsTab.calcsEnv.player.activeSkillList[1].skillCfg))
+		local heightenedChargesEffect = build.calcsTab.calcsEnv.player.activeSkillList[1].skillModList:GetMultiplier("ConsumedFrenzyChargeEffect", build.calcsTab.calcsEnv.player.activeSkillList[1].skillCfg)
+		assert.True(heightenedChargesEffect > 0)
 
 		build.configTab.input.customMods = "Benefits from consuming Frenzy Charges for your Skills have 50% chance to be doubled"
 		build.configTab:BuildModList()
 		runCallback("OnFrame")
 		-- thrilling and heightened charges > thrilling
 		assert.True(thrillingChaseTotalDPS < build.calcsTab.mainOutput.TotalDPS)
-		assert.are.equals(70, build.calcsTab.calcsEnv.player.activeSkillList[1].skillModList:GetMultiplier("ConsumedFrenzyChargeEffect", build.calcsTab.calcsEnv.player.activeSkillList[1].skillCfg))
+		assert.are.equals(50 + heightenedChargesEffect, build.calcsTab.calcsEnv.player.activeSkillList[1].skillModList:GetMultiplier("ConsumedFrenzyChargeEffect", build.calcsTab.calcsEnv.player.activeSkillList[1].skillCfg))
 	end)
 
 	it("Test 'every rage also grants you' for minion mods and minion apply to you mods", function()
@@ -974,6 +1029,37 @@ describe("TestSkills", function()
 		build.skillsTab:PasteSocketGroup("Time of Need 20/0  1\nClarity II 1/0  1")
 		runCallback("OnFrame")
 		assert.are.equals(build.calcsTab.calcsOutput.BuffList, "Clarity II")
+	end)
+
+	it("adds 25% of corpse life as physical damage with Bone Shrapnel in Full DPS", function()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1\nBone Shrapnel 1/0  1")
+		runCallback("OnFrame")
+		local group = build.skillsTab.socketGroupList[1]
+		group.includeInFullDPS = true
+		group.mainActiveSkill = 2
+		build.calcsTab:BuildOutput()
+		assert.are.equal("TriggeredBoneShrapnelPlayer", build.calcsTab.mainEnv.player.mainSkill.activeEffect.grantedEffect.id)
+		assert.is_true(build.calcsTab.mainOutput.PhysicalMinBase > 0)
+		build.configTab.input.detonateDeadCorpseLife = 10000
+		build.configTab:BuildModList()
+		build.calcsTab:BuildOutput()
+		assert.are.equal(2500, build.calcsTab.mainOutput.PhysicalMinBase)
+		assert.are.equal(2500, build.calcsTab.mainOutput.PhysicalMaxBase)
+	end)
+
+	it("adds 10% of corpse life as base cold damage with Frozen Spite", function()
+		build.configTab.input.detonateDeadCorpseLife = 10000
+		build.configTab:BuildModList()
+		build.skillsTab:PasteSocketGroup("Fireball 20/0  1\nFrozen Spite 1/0  1")
+		runCallback("OnFrame")
+		local group = build.skillsTab.socketGroupList[1]
+		group.includeInFullDPS = true
+		group.mainActiveSkill = 2
+		build.calcsTab:BuildOutput()
+		assert.are.equal("TriggeredSupportFrozenSpiteIceFragmentPlayer", build.calcsTab.mainEnv.player.mainSkill.activeEffect.grantedEffect.id)
+		local skillData = build.calcsTab.mainEnv.player.mainSkill.skillData
+		assert.are.equal(1000, skillData.ColdBonusMin)
+		assert.are.equal(1000, skillData.ColdBonusMax)
 	end)
 
 	it("Test corrupted blood config", function()
@@ -1227,6 +1313,7 @@ describe("TestSkills", function()
 
 		local avgNoCharges = build.calcsTab.mainOutput.AverageDamage
 		local avgBurstNoCharges = build.calcsTab.mainOutput.AverageBurstDamage
+		local speedNoCharges = build.calcsTab.mainOutput.Speed
 
 		-- Burst isn't calculated with no charges
 		assert.truthy(avgNoCharges)
@@ -1247,6 +1334,8 @@ describe("TestSkills", function()
 		-- Strikes 2 times per charge
 		assert.True(avgNoCharges * 4 <= avgBurstCharges)
 		assert.True(avgBurstCharges <= avgNoCharges * 6)
+		-- Only the 4 additional strikes have 285% more Attack Speed
+		assert.are.near(5 / (1 + 4 / 3.85), build.calcsTab.mainOutput.Speed / speedNoCharges, 0.01)
 
 
 		-- One with the Storm strikes 2 additional times
@@ -1491,23 +1580,29 @@ describe("TestSkills", function()
 
 	it("Test granted skills with exposure stats make exposure configurable", function()
 		build.skillsTab:PasteSocketGroup("Fireball 20/0  1")
-		local spec = build.spec
-		local brewConcoctionNode = spec.nodes[57141]
-		assert.is_true(spec:SwitchVariantNode(brewConcoctionNode.id, 18940))
-		brewConcoctionNode.alloc = true
-		spec.allocNodes[brewConcoctionNode.id] = brewConcoctionNode
-		build.buildFlag = true
 		runCallback("OnFrame")
-		build.calcsTab.input.skill_number = 1
-		build.buildFlag = true
+		assert.is_false(build.configTab.varControls.conditionEnemyFireExposure:shown())
+
+		build.itemsTab:CreateDisplayItemFromRaw([[
+			New Item
+			Ruby Ring
+			Implicits: 0
+			Grants Skill: Shattering Concoction
+		]])
+		local item = build.itemsTab.displayItem
+		build.itemsTab:AddDisplayItem()
 		runCallback("OnFrame")
 
 		assert.are.equals("Fireball", build.calcsTab.mainEnv.player.mainSkill.activeEffect.grantedEffect.name)
-		local grantedGroup = findGrantedGroup("sourceNode", brewConcoctionNode)
+		local grantedGroup = findGrantedGroup("sourceItem", item)
 		assert.is_not_nil(grantedGroup)
 		assert.are.equals("ShatteringConcoctionPlayer", grantedGroup.gemList[1].skillId)
 		assert.True(build.calcsTab.mainEnv.player.modDB:GetCondition("CanApplyFireExposure"))
 		assert.True(build.configTab.varControls.conditionEnemyFireExposure:shown())
+
+		build.itemsTab.slots["Ring 1"]:SetSelItemId(0)
+		recalculate()
+		assert.is_false(build.configTab.varControls.conditionEnemyFireExposure:shown())
 	end)
 
 	it("uses an auxiliary curse's assigned weapon-set passives for a different-set main skill", function()
@@ -1917,7 +2012,7 @@ describe("TestSkills", function()
 		local generated = findGrantedGroup("source", "Default Attack")
 		table.insert(generated.gemList, { nameSpec = "Spark", level = 1, quality = 0, enabled = true })
 		build.skillsTab:ProcessSocketGroup(generated)
-		build.skillsTab:PasteSocketGroup("Label: My attack\nBow Shot 20/0  1\nMinion Pact I 1/0  1\nFireball 1/0  1")
+		build.skillsTab:PasteSocketGroup("Label: My attack\nskillId:MeleeBowPlayer Bow Shot 20/0  1\nMinion Pact I 1/0  1\nFireball 1/0  1")
 		local defaultAttack = build.skillsTab.displayGroup
 		defaultAttack.enabled = false
 		defaultAttack.includeInFullDPS = true
@@ -2189,11 +2284,11 @@ describe("TestSkills", function()
 		assert.are.equals(2, #restoredGroup.gemList)
 	end)
 
-	it("Test Refraction III exposure scales from player armour", function()
+	it("Test Subjugation exposure scales from player armour", function()
 		build.configTab.input.customMods = "+30000 to Armour"
 		build.configTab.input.bannerPlanted = true
 		build.configTab:BuildModList()
-		build.skillsTab:PasteSocketGroup("War Banner 20/0  1\nRefraction III 1/0  1")
+		build.skillsTab:PasteSocketGroup("War Banner 20/0  1\nSubjugation 1/0  1")
 		runCallback("OnFrame")
 
 		assert.are.equals(30000, build.calcsTab.mainEnv.player.output.Armour)
@@ -2290,7 +2385,7 @@ describe("TestSkills", function()
 
 		it("Culmination I caps combo damage at 10 stacks", function()
 			equipQuarterstaff()
-			build.skillsTab:PasteSocketGroup("Quarterstaff Strike 20/0  1\nCulmination I 20/0  1\n")
+			build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1\nCulmination I 20/0  1\n")
 			runCallback("OnFrame")
 
 			applyComboConfig(10)
@@ -2308,7 +2403,7 @@ describe("TestSkills", function()
 
 		it("Culmination II caps combo damage at 20 stacks", function()
 			equipQuarterstaff()
-			build.skillsTab:PasteSocketGroup("Quarterstaff Strike 20/0  1\nCulmination II 20/0  1\n")
+			build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1\nCulmination II 20/0  1\n")
 			runCallback("OnFrame")
 
 			applyComboConfig(20)
@@ -2337,7 +2432,7 @@ describe("TestSkills", function()
 		assert.True(build.calcsTab.calcsOutput.FreezeBuildupAvg == 0)
 		assert.True(build.calcsTab.calcsOutput.ShockEffectMod == nil)
 
-		build.skillsTab:PasteSocketGroup("Pinnacle of Power 20/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:PinnacleOfPowerPlayer Pinnacle of Power 20/0  1")
 		runCallback("OnFrame")
 		local basePinnacleDamage = build.calcsTab.calcsOutput.TotalDPS
 		assert.True(build.calcsTab.calcsOutput.FreezeBuildupAvg > 0)
@@ -2345,7 +2440,7 @@ describe("TestSkills", function()
 		assert.are.equals(build.calcsTab.calcsOutput.BuffList, "Pinnacle of Power")
 
 
-		build.skillsTab:PasteSocketGroup("Pinnacle of Power 20/0  1\nHeightened Charges 1/0 1")
+		build.skillsTab:PasteSocketGroup("skillId:PinnacleOfPowerPlayer Pinnacle of Power 20/0  1\nHeightened Charges 1/0 1")
 		runCallback("OnFrame")
 		-- Heightened Charges should increased the buff effect, therefore Fireball should have more damage than base Pinnacle of Power
 		assert.True(build.calcsTab.calcsOutput.TotalDPS > basePinnacleDamage)
@@ -2405,7 +2500,7 @@ describe("TestSkills", function()
 		build.itemsTab:AddDisplayItem()
 		runCallback("OnFrame")
 
-		build.skillsTab:PasteSocketGroup("Quarterstaff Strike 20/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:MeleeQuarterstaffPlayer Quarterstaff Strike 20/0  1")
 		build.skillsTab:PasteSocketGroup("Infernal Cry 20/0  1")
 		build.configTab.input.multiplierWarcryPower = 20
 		build.configTab.input.customMods = "Warcries have 15% chance to Empower 3 additional Attacks"
@@ -2463,7 +2558,7 @@ describe("TestSkills", function()
 		]])
 		build.itemsTab:AddDisplayItem()
 		runCallback("OnFrame")
-		build.skillsTab:PasteSocketGroup("Parry 20/0  1")
+		build.skillsTab:PasteSocketGroup("skillId:ParryPlayer Parry 20/0  1")
 		runCallback("OnFrame")
 		build.configTab:BuildModList()
 		runCallback("OnFrame")

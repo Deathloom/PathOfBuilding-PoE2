@@ -11,6 +11,9 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 
 ## [Unreleased]
 
+### Upstream
+- **Synced upstream `dev` at `868135a` (PoE2 1.0 post-launch fixes, 11–13 Dec 2026):** crash fixes (skill gems, searches, Charm Limit, Bone Shrapnel / Frozen Spite Full DPS, modifiers without sources), Nightguard (1.0 name for Darkness), trade categories for 1.0, runes on the new shield types, granted skills on unique shields, triggers and base implicit skills after the 1.0 export, Abyssal Lich nodes, Guard, Decay, Prospero's Blade and Coins, trap crafting. Conflicts: `src/TreeData/1_0/tree.lua` took upstream's nodes (same `stringId`s as ours plus `variantRequirement`); `passivetree_ggg.lua` keeps our `stringId` fallback to the node name after upstream's own `stringId`. Not released: reaches players only with a fork release and a POB2_PIN move.
+
 ### Removed (CI)
 - **Upstream-only workflows `backport.yml` (*Port changes to PoB1*) and `beta.yml` (*Push beta branch*)** deleted from this fork. *Port changes to PoB1* runs when any PR closes and sends the change to the PoE1 repo with an upstream maintainer's token (`WIRES77_PAT`) that this fork doesn't have; here it ended in "startup failure" on every merged PR and GitHub mailed each one. *Push beta branch* builds upstream's weekly beta from the newest tag; this fork was copied without tags, so it failed every Tuesday ("No names found"). The fork's own release is *Release PoB-PoE2 (master)*. If an upstream release later edits either file, the *Upstream release check* merge shows it as a conflict: keep the file deleted.
 
