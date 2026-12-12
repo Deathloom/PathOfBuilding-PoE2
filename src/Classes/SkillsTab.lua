@@ -1,3 +1,4 @@
+-- cspell:ignore Deathloom
 -- Path of Building
 --
 -- Module: Skills Tab

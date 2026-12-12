@@ -1,3 +1,4 @@
+-- cspell:ignore Deathloom Orbhoarder
 -- Path of Building
 --
 -- Module: Import Tab

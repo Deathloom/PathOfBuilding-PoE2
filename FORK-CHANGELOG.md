@@ -1,5 +1,5 @@
 # Fork changelog
-<!-- cspell:ignore PKCE Deathloom Orbhoarder maxroll urandom Mobalytics stringIds passivetree Shockburst -->
+<!-- cspell:ignore PKCE Deathloom Orbhoarder maxroll urandom Mobalytics stringIds passivetree Shockburst buildplanner -->
 
 Changes in this fork compared with [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2). Upstream's own changes are in `CHANGELOG.md` / `changelog.txt`. Those files are left as upstream has them.
 
