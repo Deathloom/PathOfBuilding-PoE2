@@ -47,6 +47,7 @@ reqs = [
     ('equipped', {'file': BUILD, 'name': 'Smoke'}, 'equippedFile'),
     ('impact', {'item': RING}, 'impactLive'),
     ('clearEquipped', {}),
+    ('buildPlannerExport', {'xml': open(BUILD, encoding='utf-8').read(), 'name': 'Smoke', 'author': 'Smoke'}),
     ('quit', {}),
 ]
 stdin = ''.join(json.dumps({'id': i + 1, 'cmd': r[0], **r[1]}) + '\n' for i, r in enumerate(reqs))
@@ -85,6 +86,9 @@ CHECKS = {
     'plan': lambda r: nonempty(r.get('order')) and nonempty(r.get('phases')),
     'edit': lambda r: 'Smoke loadout' in (r.get('xml') or '') and '<PathOfBuilding2>' in (r.get('xml') or ''),
     'equippedFile': lambda r: (r.get('equipped') or {}).get('fromFile') is True,
+    'buildPlannerExport': lambda r: nonempty(r.get('files'))
+                                    and all(f.get('fileName', '').endswith('.build') and '"passives"' in (f.get('text') or '')
+                                            for f in r['files']),
     'impactLive': lambda r: nonempty(r.get('compares')) and nonempty((r.get('equipped') or {}).get('compares')),
 }
 

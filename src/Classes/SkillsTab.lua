@@ -1,3 +1,4 @@
+-- cspell:ignore Deathloom
 -- Path of Building
 --
 -- Module: Skills Tab
@@ -348,6 +349,11 @@ function SkillsTabClass:LoadSkill(node, skillSetId)
 				if gemData.nameSpec then
 					gemInstance.nameSpec = gemData.nameSpec
 				end
+			else
+				-- Deathloom fork: a game id this version doesn't know (a newer gem from an
+				-- imported build planner file). Kept so the build saves it, a later PoB
+				-- version finds the gem, and the build planner export can still name it.
+				gemInstance.unknownGameId = child.attrib.gemId
 			end
 		elseif child.attrib.skillId then
 			local grantedEffect = self.build.data.skills[child.attrib.skillId]
@@ -518,7 +524,7 @@ function SkillsTabClass:Save(xml)
 				local gemInfo =  { elem = "Gem", attrib = {
 					nameSpec = gemInstance.nameSpec,
 					skillId = gemInstance.skillId,
-					gemId = gemInstance.gemData and gemInstance.gemData.gameId,
+					gemId = gemInstance.gemData and gemInstance.gemData.gameId or gemInstance.unknownGameId,
 					variantId = gemInstance.gemData and gemInstance.gemData.variantId,
 					level = tostring(gemInstance.level),
 					quality = tostring(gemInstance.quality),
@@ -1251,7 +1257,7 @@ function SkillsTabClass:UpdateGemSlots()
 end
 
 -- Find the skill gem matching the given specification
-function SkillsTabClass:FindSkillGem(nameSpec)
+function SkillsTabClass:FindSkillGem(nameSpec, exactOnly)
 	-- Search for gem name using increasingly broad search patterns
 	local patternList = {
 		"^ "..nameSpec:gsub("%a", function(a) return "["..a:upper()..a:lower().."]" end).."$", -- Exact match (case-insensitive)
@@ -1260,6 +1266,9 @@ function SkillsTabClass:FindSkillGem(nameSpec)
 		"^"..nameSpec:gsub(" ",""):gsub("%a", ".*%0"), -- Global abbreviation ("CtoF" -> "Cold to Fire")
 		"^"..nameSpec:gsub(" ",""):gsub("%a", function(a) return ".*".."["..a:upper()..a:lower().."]" end), -- Case insensitive global abbreviation ("ctof" -> "Cold to Fire")
 	}
+	if exactOnly then
+		patternList = { patternList[1] }
+	end
 	for i, pattern in ipairs(patternList) do
 		local foundGemData
 		for gemId, gemData in pairs(self.build.data.gems) do
@@ -1356,7 +1365,9 @@ function SkillsTabClass:ProcessSocketGroup(socketGroup)
 		elseif gemInstance.nameSpec:match("%S") then
 			-- Specified by gem/skill name, try to match it
 			-- Used to migrate pre-1.4.20 builds
-			gemInstance.errMsg, gemInstance.gemData = self:FindSkillGem(gemInstance.nameSpec)
+			-- Deathloom fork: a gem with a game id this version doesn't know only takes an
+			-- exact name match; the loose search matched unrelated gems
+			gemInstance.errMsg, gemInstance.gemData = self:FindSkillGem(gemInstance.nameSpec, gemInstance.unknownGameId ~= nil)
 			gemInstance.gemId = gemInstance.gemData and gemInstance.gemData.id
 			gemInstance.skillId = gemInstance.gemData and gemInstance.gemData.grantedEffectId
 			if gemInstance.gemData then

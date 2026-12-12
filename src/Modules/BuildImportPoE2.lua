@@ -132,6 +132,7 @@ local function gemAttribs(gameId, text, isSupport)
 		elem = "Gem",
 		attrib = {
 			gemId = gameId,
+			-- an unknown gem keeps its gemId; SkillsTab then only matches it by exact name
 			nameSpec = gemData and gemData.nameSpec or prettyGemName(gameId),
 			skillId = gemData and gemData.grantedEffectId or nil,
 			level = tostring(m_min(40, m_max(1, level or (isSupport and 1 or 20)))),
@@ -145,6 +146,13 @@ local function slotNames()
 	local bySlot = { }
 	for pobSlot, mapping in pairs(data.buildFileInventorySlotMap) do
 		bySlot[mapping.id .. ":" .. tostring(mapping.slot_x or 0)] = pobSlot
+	end
+	-- Deathloom fork (12 Dec 2026): Mobalytics' files put charms in "Charm1" (slot_x 0-2);
+	-- GGG's slot table has them in Flask1 at slot_x 2-4
+	for i = 1, 3 do
+		if data.buildFileInventorySlotMap["Charm " .. i] then
+			bySlot["Charm1:" .. (i - 1)] = bySlot["Charm1:" .. (i - 1)] or ("Charm " .. i)
+		end
 	end
 	return bySlot
 end
