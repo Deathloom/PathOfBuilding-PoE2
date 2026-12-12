@@ -78,7 +78,9 @@ end
 -- Deathloom fork: "Lvl 1-23", "Level 46-65", "lvl 31+" -> { from, to }
 function M.LevelInterval(text)
 	if type(text) ~= "string" then return nil end
-	local from, to = text:match("[Ll][Ee]?[Vv][Ee]?[Ll]%.?%s*(%d+)%s*[-\226\128\147]+%s*(%d+)")
+	-- en and em dashes count as "-"
+	text = text:gsub("\226\128[\147\148]", "-")
+	local from, to = text:match("[Ll][Ee]?[Vv][Ee]?[Ll]%.?%s*(%d+)%s*%-+%s*(%d+)")
 	if not from then
 		from = text:match("[Ll][Ee]?[Vv][Ee]?[Ll]%.?%s*(%d+)%s*%+")
 		to = from and 100
@@ -158,46 +160,60 @@ local function activeSkillGems(group)
 	end
 	return out
 end
+-- Deathloom fork: a gem's game id, also for a gem this PoB version doesn't know yet
+-- (SkillsTab keeps that id as unknownGameId); the game knows it even if PoB doesn't.
+local function gemGameId(gem)
+	return gem.gemData?.gameId or gem.unknownGameId
+end
+local function isUnknownSupport(gem)
+	return not gem.gemData and gem.unknownGameId and gem.unknownGameId:match("/SupportGem") ~= nil
+end
+local function isUnknownActive(gem)
+	return not gem.gemData and gem.unknownGameId and not isUnknownSupport(gem)
+end
+
 local function buildSkills(skillSet)
 	local out = {}
 	if not skillSet or not skillSet.socketGroupList then return out end
 	for _, group in ipairs(skillSet.socketGroupList) do
 		if group.enabled ~= false and group.gemList and #group.gemList > 0 then
-			local activeIdx = tonumber(group.mainActiveSkill) or 1
 			local activeGem
-			if group.displaySkillList then
-				local activeSkill = group.displaySkillList[activeIdx]
-				activeGem = activeSkill and activeSkill.activeEffect.srcInstance
-			else
-				-- inactive skill sets don't have a display skill list so we need to make one
-				activeGem = activeSkillGems(group)[activeIdx]
+			-- Deathloom fork: with an active gem PoB doesn't know in the group, PoB's skill
+			-- list (and mainActiveSkill) can't see it and may pick another skill, for
+			-- example one a support grants. Use the first active gem in the group instead.
+			local hasUnknownActive = false
+			for _, gem in ipairs(group.gemList) do
+				if gem.enabled ~= false and isUnknownActive(gem) then hasUnknownActive = true end
 			end
-			-- Deathloom fork: only export a skill the group itself holds as an active gem.
-			-- When the group's real active gem isn't in PoB's data (an unknown or newer gem),
-			-- the display list falls through to another skill (for example one a support grants),
-			-- which would put the wrong skill in the planner file.
-			if activeGem then
-				local pos
-				for i, gem in ipairs(group.gemList) do
-					if gem == activeGem then pos = i break end
-				end
-				if not pos or activeGem.gemData?.grantedEffect?.support then
-					activeGem = nil
-				else
-					for i = 1, pos - 1 do
-						local gem = group.gemList[i]
-						if not gem.gemData and (gem.nameSpec or ""):match("%S") then
-							activeGem = nil
-							break
-						end
+			if hasUnknownActive then
+				for _, gem in ipairs(group.gemList) do
+					if gem.enabled ~= false and (isUnknownActive(gem) or (gem.gemData and not gem.gemData.grantedEffect?.support)) then
+						activeGem = gem
+						break
 					end
 				end
-				if not activeGem then
-					ConPrintf("[PoE2Export] skipping group '%s': its active gem isn't in PoB's data", tostring(group.label or "?"))
+			else
+				local activeIdx = tonumber(group.mainActiveSkill) or 1
+				if group.displaySkillList then
+					local activeSkill = group.displaySkillList[activeIdx]
+					activeGem = activeSkill and activeSkill.activeEffect.srcInstance
+				else
+					-- inactive skill sets don't have a display skill list so we need to make one
+					activeGem = activeSkillGems(group)[activeIdx]
+				end
+				-- Deathloom fork: only a gem the group itself holds as an active gem
+				if activeGem then
+					local inGroup = false
+					for _, gem in ipairs(group.gemList) do
+						if gem == activeGem then inGroup = true break end
+					end
+					if not inGroup or activeGem.gemData?.grantedEffect?.support then
+						activeGem = nil
+					end
 				end
 			end
 			if not activeGem then continue end
-			local activeId = activeGem.gemData?.gameId
+			local activeId = gemGameId(activeGem)
 			if activeId then
 				local entry = { id = activeId }
 				-- Deathloom fork: a "Lvl 1-23" group label is the level range for the skill
@@ -206,8 +222,8 @@ local function buildSkills(skillSet)
 				if activeText then entry.additional_text = activeText end
 				local supports = {}
 				for _, gem in ipairs(group.gemList) do
-					if gem ~= activeGem and gem.enabled ~= false and gem.gemData?.grantedEffect?.support then
-						local supId = gem.gemData?.gameId
+					if gem ~= activeGem and gem.enabled ~= false and (gem.gemData?.grantedEffect?.support or isUnknownSupport(gem)) then
+						local supId = gemGameId(gem)
 						if supId then
 							local supText = gemAdditionalText(gem, true)
 							if supText then
@@ -254,8 +270,9 @@ end
 
 -- Builds a styled hint for non-unique gear. Implicit/rune/enchant mods are
 -- italicised to set them apart from explicit mods, matching PoE convention.
-function M.ItemAdditionalText(item)
-	local parts = { itemHeader(item) }
+function M.ItemAdditionalText(item, withoutHeader)
+	-- Deathloom fork: withoutHeader when unique_name already names the item
+	local parts = withoutHeader and { } or { itemHeader(item) }
 	local function appendPlain(modLines)
 		if not modLines then return end
 		for _, modLine in ipairs(modLines) do
@@ -278,6 +295,7 @@ function M.ItemAdditionalText(item)
 	appendPlain(item.implicitModLines)
 	appendPlain(item.explicitModLines)
 	local text = t_concat(parts, "\n")
+	if text == "" then return nil end
 	return text
 end
 
@@ -334,11 +352,11 @@ local function buildItems(itemsTab, itemSet, useGeneratedItemText)
 				if item.rarity == "UNIQUE" and item.title and item.title ~= "" then
 					entry.unique_name = item.title
 				end
-				entry.additional_text = M.ItemAdditionalText(item)
+				entry.additional_text = M.ItemAdditionalText(item, entry.unique_name ~= nil)
 				entry.level_interval = itemLevel(item)
 			end
 
-			if entry.additional_text or entry.unique_name then
+			if entry.additional_text or entry.unique_name or entry.level_interval then
 				t_insert(out, entry)
 			end
 		end
@@ -511,7 +529,15 @@ function M.ExportAll(build, metadata)
 			description = metadata.description,
 		}, selection)
 		if not json then return nil, err end
-		local fileName = safeFilename(single and buildName or (buildName .. " - " .. (selection.fileName or selection.name))):sub(1, 150)
+		local fileName = safeFilename(single and buildName or (buildName .. " - " .. (selection.fileName or selection.name)))
+		if #fileName > 150 then
+			-- cut at a character boundary, not inside a UTF-8 sequence
+			local cut = 150
+			while cut > 1 and fileName:byte(cut + 1) and fileName:byte(cut + 1) >= 0x80 and fileName:byte(cut + 1) < 0xC0 do
+				cut = cut - 1
+			end
+			fileName = fileName:sub(1, cut)
+		end
 		local base, n = fileName, 2
 		while seen[fileName:lower()] do
 			fileName = base .. " (" .. n .. ")"

@@ -439,7 +439,8 @@ function ImportTabClass:ImportTab(build)
 	self.controls.poe2ExportSave.tooltipText = "^7Writes a single file containing the three sets picked above."
 	self.controls.poe2ExportSaveAll = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.poe2ExportSave, "RIGHT" }, { 8, 0, 140, 20 }, "Export All Loadouts", function()
 		local path = self.controls.poe2ExportPath.buf
-		local loadouts = BuildExportPoE2.GetLoadouts(self.build)
+		-- Deathloom fork: loadouts, else one file per passive tree (as Orbhoarder exports)
+		local loadouts = BuildExportPoE2.GetExportSelections(self.build)
 		local function doWrite()
 			local written, errors = BuildExportPoE2.WriteAllLoadouts(self.build, path, self:GetBuildPlannerMetadata(), loadouts)
 			local displayedPaths = {}

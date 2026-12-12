@@ -354,8 +354,8 @@ end
 
 -- Deathloom fork (Orbhoarder, 12 Dec 2026): a PoB-PoE2 build -> in-game BuildPlanner
 -- .build files (BuildExportPoE2), one per loadout, or per passive tree when the build has
--- no loadouts. Loads the given build like "load" (so the caller reloads its own build
--- afterwards) and returns the files' text; Orbhoarder writes them.
+-- no loadouts. Loads the given build like "load" and then marks no build as loaded, so
+-- the caller must "load" its own build again; returns the files' text (Orbhoarder writes them).
 -- {"cmd":"buildPlannerExport","xml":"<PathOfBuilding2>...","name":"Cyclone","author":"..."}
 function handlers.buildPlannerExport(req)
 	local BuildExportPoE2 = require("Modules.BuildExportPoE2")
@@ -370,6 +370,9 @@ function handlers.buildPlannerExport(req)
 		author = type(req.author) == "string" and req.author:sub(1, 100) or nil,
 	})
 	build.SyncLoadouts = function() end
+	-- The exported build is now the loaded one, not the caller's: make every later
+	-- command ask for a "load" first rather than answer for the wrong build
+	loaded = false
 	if not ok then
 		error(tostring(files))
 	end

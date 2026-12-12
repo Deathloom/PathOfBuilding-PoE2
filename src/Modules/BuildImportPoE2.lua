@@ -9,7 +9,7 @@
 -- data.buildFileInventorySlotMap. Items in a .build are only text, so they become slot
 -- notes and the build's Notes, not real items.
 -- See: https://www.pathofexile.com/developer/docs/game#buildplanner
--- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality Shockburst
+-- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality
 
 local ipairs = ipairs
 local pairs = pairs
@@ -132,9 +132,8 @@ local function gemAttribs(gameId, text, isSupport)
 		elem = "Gem",
 		attrib = {
 			gemId = gameId,
-			-- Deathloom fork: PoB matches an unknown gem by a loose name search, which turned
-			-- Shroud into Shockburst Rounds and Engage into Disengage; the note keeps it unmatched
-			nameSpec = gemData and gemData.nameSpec or (prettyGemName(gameId) .. " (not in PoB yet)"),
+			-- an unknown gem keeps its gemId; SkillsTab then only matches it by exact name
+			nameSpec = gemData and gemData.nameSpec or prettyGemName(gameId),
 			skillId = gemData and gemData.grantedEffectId or nil,
 			level = tostring(m_min(40, m_max(1, level or (isSupport and 1 or 20)))),
 			quality = tostring(m_min(30, m_max(0, quality or 0))),

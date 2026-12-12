@@ -148,12 +148,12 @@ describe("PoE2 BuildPlanner import", function()
 			{ name = "Endgame - Test Cyclone.build", build = BuildImportPoE2.Parse(withPath(endgame)) },
 		})
 		loadBuildFromXML(xmlText, "export test")
-		-- an unknown gem stays unknown, not loosely matched to another gem
+		-- an unknown gem keeps its game id and is not loosely matched to another gem
 		local unknown = 0
 		for _, skillSet in pairs(build.skillsTab.skillSets) do
 			for _, group in ipairs(skillSet.socketGroupList) do
 				for _, gem in ipairs(group.gemList) do
-					if gem.nameSpec:find("(not in PoB yet)", 1, true) then
+					if gem.unknownGameId then
 						unknown = unknown + 1
 						assert.is_nil(gem.gemData, gem.nameSpec)
 					end
@@ -161,6 +161,8 @@ describe("PoE2 BuildPlanner import", function()
 			end
 		end
 		assert.is_true(unknown >= 1)
+		-- and saving keeps that id
+		assert.truthy(build:SaveDB("export test"):find("SkillGemNotInThisVersion", 1, true))
 
 		local files = BuildExportPoE2.ExportAll(build, { name = "Test Cyclone", author = "Tester" })
 		assert.are.equal(3, #files)
@@ -170,13 +172,16 @@ describe("PoE2 BuildPlanner import", function()
 			byName[file.fileName] = BuildImportPoE2.Parse(file.text)
 			assert.is_table(byName[file.fileName], file.fileName)
 		end
+		-- gems PoB doesn't know are exported by their game id, never as another skill
+		local exportedIds = { }
 		for name, root in pairs(byName) do
 			for _, skill in ipairs(root.skills) do
+				exportedIds[skill.id] = true
 				assert.is_nil(skill.id:find("ShockburstRounds", 1, true), name)
 				assert.is_nil(skill.id:find("Disengage", 1, true), name)
-				assert.is_nil(skill.id:find("NotInThisVersion", 1, true), name)
 			end
 		end
+		assert.is_true(exportedIds["Metadata/Items/Gem/SkillGemNotInThisVersion"])
 
 		local out
 		for name, root in pairs(byName) do
@@ -225,6 +230,8 @@ describe("PoE2 BuildPlanner import", function()
 		assert.is_nil(BuildExportPoE2.LevelInterval("Lvl 1-100"))
 		assert.is_nil(BuildExportPoE2.LevelInterval("Lvl 30-10"))
 		assert.is_nil(BuildExportPoE2.LevelInterval("Main skill"))
+		assert.are.same({ 1, 23 }, BuildExportPoE2.LevelInterval("Lvl 1\226\128\14823"))
+		assert.are.same({ 1, 23 }, BuildExportPoE2.LevelInterval("Lvl 1 \226\128\148 23"))
 		local text, interval, unique = BuildExportPoE2.ParseSlotNote("From level 45: Keen Greatsword")
 		assert.are.equal("Keen Greatsword", text)
 		assert.are.same({ 45, 100 }, interval)
