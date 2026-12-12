@@ -35,6 +35,7 @@ reqs = [
     ('runes', {'slot': 'Boots', 'socket': 2, 'names': ['Glacial Rune', 'Storm Rune', 'Desert Rune', 'Not A Rune']}, 'runeOptions'),
     ('loadouts', {}),
     ('gems', {}),
+    ('supports', {'limit': 10}),
     ('tree', {}),
     ('treeMap', {}),
     ('plan', {'level': 25, 'questPoints': 4}),
@@ -74,6 +75,9 @@ CHECKS = {
     'runeOptions': lambda r: sorted(o.get('name') for o in r.get('options') or []) == ['Desert Rune', 'Glacial Rune', 'Storm Rune'],
     'loadouts': lambda r: nonempty(r.get('loadouts')),
     'gems': lambda r: any(g.get('name') == 'Rolling Slam' for grp in r.get('groups') or [] for g in grp.get('gems') or []),
+    'supports': lambda r: r.get('tried', 0) > 5 and r.get('stat') in ('CombinedDPS', 'MinionDPS')
+                          and 0 < len(r.get('options') or []) <= 10
+                          and all(o.get('new', 0) > o.get('old', 0) and o.get('name') for o in r['options']),
     'tree': lambda r: nonempty((r.get('tree') or {}).get('nodes')),
     'treeMap': lambda r: len((r.get('layout') or {}).get('nodes') or []) > 1000
                          and len((r.get('layout') or {}).get('links') or []) > 1000
