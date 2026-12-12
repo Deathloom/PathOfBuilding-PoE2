@@ -1319,6 +1319,128 @@ function handlers.runes(req)
 	return reply
 end
 
+-- Best support gems (Orbhoarder, Build -> Gems): what each support gem that
+-- fits would add to a skill group. Like PoB's own gem dropdown sort: each
+-- candidate is put in the group for one calculation and taken out again, so
+-- the build is never changed. Supports already in the group, legacy gems and
+-- gems of a family the group already has are skipped. Supports used in
+-- another group are marked (one copy of each support per character).
+local MAX_SUPPORT_OPTIONS = 40
+
+function handlers.supports(req)
+	if not loaded then
+		error("No build loaded")
+	end
+	useLoadout(buildLoadout)
+	local skillsTab = build.skillsTab
+	local groupIndex = tonumber(req.group) or build.mainSocketGroup
+	local group = skillsTab.socketGroupList[groupIndex]
+	if not group then
+		error("Skill group not found")
+	end
+	local skills = group.displaySkillList
+	if not (skills and skills[1]) then
+		error("That group has no active skill to support")
+	end
+	local limit = math.min(math.max(math.floor(tonumber(req.limit) or 15), 1), MAX_SUPPORT_OPTIONS)
+	local inGroup, families, elsewhere = { }, { }, { }
+	for _, gem in ipairs(group.gemList or { }) do
+		if gem.gemData then
+			inGroup[gem.gemData.id] = true
+			if gem.gemData.gemFamily then
+				families[gem.gemData.gemFamily] = true
+			end
+		end
+	end
+	for index, other in ipairs(skillsTab.socketGroupList) do
+		if index ~= groupIndex then
+			for _, gem in ipairs(other.gemList or { }) do
+				if gem.gemData then
+					elsewhere[gem.gemData.id] = true
+				end
+			end
+		end
+	end
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local base = copyOutput(calcBase)
+	local stat = minionDPS(base) and "MinionDPS" or "CombinedDPS"
+	local function statOf(output)
+		if stat == "MinionDPS" then
+			return minionDPS(output) or 0
+		end
+		return output.CombinedDPS or 0
+	end
+	local baseValue = statOf(base)
+	local fastCalcOptions = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skipEHP = true }
+	local gemList = group.gemList
+	local slot = #gemList + 1
+	local options, tried = { }, 0
+	for gemId, gemData in pairs(build.data.gems) do
+		local effect = gemData.grantedEffect
+		if effect and effect.support and not effect.legacy and not effect.fromItem and not effect.fromTree
+			and not inGroup[gemId] and not (gemData.gemFamily and families[gemData.gemFamily]) then
+			local fits = false
+			for _, activeSkill in ipairs(skills) do
+				if calcLib.canGrantedEffectSupportActiveSkill(effect, activeSkill) then
+					fits = true
+					break
+				end
+			end
+			if fits then
+				tried = tried + 1
+				gemList[slot] = {
+					level = skillsTab:ProcessGemLevel(gemData),
+					quality = skillsTab.defaultGemQuality or 0,
+					count = 1,
+					enabled = true,
+					enableGlobal1 = true,
+					enableGlobal2 = true,
+					gemId = gemId,
+					nameSpec = gemData.name,
+					skillId = gemData.grantedEffectId,
+					gemData = gemData,
+				}
+				local ok, output = pcall(calcFunc, nil, false, fastCalcOptions)
+				gemList[slot] = nil
+				if ok and type(output) == "table" then
+					local value = statOf(output)
+					if value > baseValue + 0.001 then
+						table.insert(options, {
+							name = gemData.name,
+							lineage = effect.isLineage and true or nil,
+							usedElsewhere = elsewhere[gemId] or nil,
+							old = baseValue,
+							new = value,
+							pct = baseValue ~= 0 and (value / baseValue - 1) * 100 or nil,
+							summary = summarise(base, copyOutput(output)),
+						})
+					end
+				end
+			end
+		end
+	end
+	gemList[slot] = nil
+	table.sort(options, function(a, b)
+		if a.new ~= b.new then
+			return a.new > b.new
+		end
+		return a.name < b.name
+	end)
+	while #options > limit do
+		table.remove(options)
+	end
+	local skill = skills[1].activeEffect and skills[1].activeEffect.grantedEffect
+	return {
+		build = buildInfo(),
+		group = groupIndex,
+		skill = skill and skill.name or nil,
+		stat = stat,
+		base = baseValue,
+		tried = tried,
+		options = options,
+	}
+end
+
 -- Loadouts: which tree / item set / skill set of the build the overlay
 -- compares against. PoB's named loadouts (the dropdown at the top of the PoB
 -- window) are offered too. The live character's hidden sets are never listed.
