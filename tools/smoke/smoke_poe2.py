@@ -36,6 +36,9 @@ reqs = [
     ('loadouts', {}),
     ('gems', {}),
     ('supports', {'limit': 10}),
+    ('craftBases', {}),
+    ('craftMods', {'base': 'Vile Robe', 'ilvl': 82}),
+    ('craftMods', {'base': 'Sapphire Ring', 'ilvl': 82}, 'craftModsRing'),
     ('tree', {}),
     ('treeMap', {}),
     ('plan', {'level': 25, 'questPoints': 4}),
@@ -79,6 +82,13 @@ CHECKS = {
     'supports': lambda r: r.get('tried', 0) > 5 and r.get('stat') in ('CombinedDPS', 'MinionDPS')
                           and 0 < len(r.get('options') or []) <= 10
                           and all(o.get('new', 0) > o.get('old', 0) and o.get('name') for o in r['options']),
+    'craftBases': lambda r: len(r.get('bases') or []) > 100
+                            and any(b.get('type') == 'Crossbow' for b in r['bases']),
+    'craftMods': lambda r: r.get('game') == 'poe2' and r.get('bone') == 'Rib' and len(r.get('mods') or []) > 40
+                           and nonempty(r.get('desecrated')) and nonempty(r.get('essences'))
+                           and all(e.get('type') in ('Prefix', 'Suffix') for e in r['essences']),
+    'craftModsRing': lambda r: r.get('bone') == 'Collarbone' and len(r.get('mods') or []) > 30
+                               and any(e.get('perfect') for e in r.get('essences') or []),
     'tree': lambda r: nonempty((r.get('tree') or {}).get('nodes')),
     'treeMap': lambda r: len((r.get('layout') or {}).get('nodes') or []) > 1000
                          and len((r.get('layout') or {}).get('links') or []) > 1000

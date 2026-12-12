@@ -2897,17 +2897,38 @@ function handlers.timeless(req)
 	return reply
 end
 
--- Crafting simulator (Orbhoarder window): the explicit mod pool of a base at an
--- item level (spawn weights from PoB's mod data, which comes from the game
--- files) and the essences that can be used on it. The rolling itself is done
--- by the overlay.
+-- Crafting simulator (Orbhoarder window, PoE2 since 13 Dec 2026): the explicit mod
+-- pool of a base at an item level, the desecrated mods an Abyssal bone can add and
+-- the essences that work on it. PoE2's mod data only says which mods can roll on
+-- which bases (every allowed mod has weight 1: GGG doesn't publish PoE2 spawn
+-- weights), so the overlay treats every allowed mod tier as equally likely and
+-- says so. The rolling itself is done by the overlay.
 local craftTypes = {
 	["Amulet"] = true, ["Belt"] = true, ["Body Armour"] = true, ["Boots"] = true, ["Bow"] = true,
-	["Claw"] = true, ["Dagger"] = true, ["Gloves"] = true, ["Helmet"] = true, ["Jewel"] = true,
-	["One Handed Axe"] = true, ["One Handed Mace"] = true, ["One Handed Sword"] = true, ["Quiver"] = true,
-	["Ring"] = true, ["Sceptre"] = true, ["Shield"] = true, ["Staff"] = true, ["Thrusting One Handed Sword"] = true,
-	["Two Handed Axe"] = true, ["Two Handed Mace"] = true, ["Two Handed Sword"] = true, ["Wand"] = true,
+	["Crossbow"] = true, ["Dagger"] = true, ["Flail"] = true, ["Focus"] = true, ["Gloves"] = true,
+	["Helmet"] = true, ["Jewel"] = true, ["One Hand Axe"] = true, ["One Hand Mace"] = true,
+	["One Hand Sword"] = true, ["Quiver"] = true, ["Ring"] = true, ["Sceptre"] = true, ["Shield"] = true,
+	["Spear"] = true, ["Staff"] = true, ["Talisman"] = true, ["Two Hand Axe"] = true,
+	["Two Hand Mace"] = true, ["Two Hand Sword"] = true, ["Wand"] = true,
 }
+-- which Abyssal bone desecrates it: Jawbone (weapons, quivers), Rib (armour),
+-- Collarbone (amulets, rings, belts), Cranium (jewels)
+local boneKinds = {
+	["Amulet"] = "Collarbone", ["Ring"] = "Collarbone", ["Belt"] = "Collarbone",
+	["Body Armour"] = "Rib", ["Boots"] = "Rib", ["Gloves"] = "Rib", ["Helmet"] = "Rib", ["Shield"] = "Rib", ["Focus"] = "Rib",
+	["Jewel"] = "Cranium",
+}
+
+-- the essence key of a base: essences name Bucklers and Warstaves (quarterstaves) on their own
+local function essenceKey(base)
+	if base.tags and base.tags.buckler then
+		return "Buckler"
+	end
+	if base.type == "Staff" and base.subType == "Warstaff" then
+		return "Warstaff"
+	end
+	return base.type
+end
 
 function handlers.craftBases()
 	local bases = { }
@@ -2916,7 +2937,7 @@ function handlers.craftBases()
 			table.insert(bases, {
 				name = name, type = base.type, subType = base.subType,
 				level = base.req and base.req.level or 1,
-				influences = base.influenceTags and true or false,
+				influences = false,
 			})
 		end
 	end
@@ -2929,71 +2950,113 @@ function handlers.craftBases()
 	return { bases = bases }
 end
 
-local influenceNames = { "shaper", "elder", "crusader", "eyrie", "basilisk", "adjudicator" }
+-- weight of a mod on a base with these tags: the first weight key the base has
+local function craftWeight(mod, tags)
+	for i, key in ipairs(mod.weightKey or { }) do
+		if tags[key] then
+			return mod.weightVal[i] or 0
+		end
+	end
+	return 0
+end
+
+local function craftModEntry(id, mod, weight)
+	local lines = { }
+	for _, line in ipairs(mod) do
+		table.insert(lines, line)
+	end
+	return {
+		id = id, type = mod.type, affix = mod.affix or "", group = mod.group or id,
+		level = mod.level or 1, weight = weight, text = lines, tags = mod.modTags or { },
+	}
+end
+
+local function craftPool(list, tags, ilvl)
+	local mods = { }
+	for id, mod in pairs(list or { }) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and (mod.level or 1) <= ilvl and mod.weightKey then
+			local weight = craftWeight(mod, tags)
+			if weight > 0 then
+				table.insert(mods, craftModEntry(id, mod, weight))
+			end
+		end
+	end
+	table.sort(mods, function(a, b) return a.id < b.id end)
+	return mods
+end
+
+-- an essence's mod: a normal mod, or one only essences give (those carry no
+-- prefix/suffix: take it from a normal mod with the same stat)
+local function essenceMod(modId)
+	local mod = data.itemMods.Item[modId]
+	if mod then
+		return mod, mod.type
+	end
+	mod = data.itemMods.Exclusive and data.itemMods.Exclusive[modId]
+	if not mod then
+		return nil
+	end
+	if mod.type == "Prefix" or mod.type == "Suffix" then
+		return mod, mod.type
+	end
+	local stat = mod.statOrder and mod.statOrder[1]
+	if stat then
+		for _, other in pairs(data.itemMods.Item) do
+			if other.statOrder and other.statOrder[1] == stat and (other.type == "Prefix" or other.type == "Suffix") then
+				return mod, other.type
+			end
+		end
+	end
+	return nil
+end
+
+local essenceTiers = { Lesser = 1, Greater = 3, Perfect = 4 }
 
 function handlers.craftMods(req)
 	local base = data.itemBases[req.base or ""]
 	if not base or not craftTypes[base.type] then
 		error("Pick a base type")
 	end
-	local ilvl = math.max(1, math.min(100, tonumber(req.ilvl) or 84))
+	local ilvl = math.max(1, math.min(100, tonumber(req.ilvl) or 82))
 	local tags = { }
 	for k, v in pairs(base.tags or { }) do
 		tags[k] = v
 	end
-	local influences = { }
-	for _, inf in ipairs(type(req.influences) == "table" and req.influences or { }) do
-		for _, known in ipairs(influenceNames) do
-			if inf == known and base.influenceTags and base.influenceTags[inf] and #influences < 2 then
-				tags[base.influenceTags[inf]] = true
-				table.insert(influences, inf)
-			end
+	local jewel = base.type == "Jewel"
+	local mods = craftPool(jewel and data.itemMods.Jewel or data.itemMods.Item, tags, ilvl)
+	local desecrated = { }
+	for _, m in ipairs(craftPool(data.itemMods.Desecrated, tags, ilvl)) do
+		-- the Abyssal mods; the historic (Time-Lost) jewel mods aren't from bones
+		if not m.id:find("^Historic") then
+			m.desecrated = true
+			table.insert(desecrated, m)
 		end
 	end
 
-	local mods = { }
-	for id, mod in pairs(data.itemMods.Explicit) do
-		if (mod.type == "Prefix" or mod.type == "Suffix") and (mod.level or 1) <= ilvl and mod.weightKey then
-			local weight = 0
-			for i, key in ipairs(mod.weightKey) do
-				if tags[key] then
-					weight = mod.weightVal[i] or 0
-					break
-				end
-			end
-			for i, key in ipairs(mod.weightMultiplierKey or { }) do
-				if tags[key] then
-					weight = weight * (mod.weightMultiplierVal[i] or 100) / 100
-					break
-				end
-			end
-			if weight > 0 then
+	local essences = { }
+	local key = essenceKey(base)
+	for _, essence in pairs(data.essences) do
+		-- the four plain tiers only: the corrupted and special essences work differently
+		local prefix = essence.name:match("^(%a+) Essence of ")
+		local tier = prefix and essenceTiers[prefix] or (essence.name:match("^Essence of ") and 2)
+		local special = essence.name:match("Hysteria") or essence.name:match("Delirium") or essence.name:match("Horror")
+			or essence.name:match("Insanity") or essence.name:match("Abyss") or essence.name:match("Breach")
+		local modId = essence.mods and (essence.mods[key] or essence.mods[base.type])
+		if tier and not special and modId then
+			local mod, modType = essenceMod(modId)
+			if mod and (mod.level or 1) <= ilvl then
 				local lines = { }
 				for _, line in ipairs(mod) do
 					table.insert(lines, line)
 				end
-				table.insert(mods, {
-					id = id, type = mod.type, affix = mod.affix or "", group = mod.group or id,
-					level = mod.level or 1, weight = weight, text = lines, tags = mod.modTags or { },
+				table.insert(essences, {
+					name = essence.name, tier = tier, modId = modId, type = modType,
+					group = mod.group or modId, text = lines,
+					-- Perfect: removes a random mod from a rare and adds this one;
+					-- the others turn a magic item rare and add it
+					perfect = tier == 4,
 				})
 			end
-		end
-	end
-	table.sort(mods, function(a, b) return a.id < b.id end)
-
-	local essences = { }
-	for _, essence in pairs(data.essences) do
-		local modId = essence.mods and essence.mods[base.type]
-		local mod = modId and data.itemMods.Item[modId]
-		if mod and (mod.type == "Prefix" or mod.type == "Suffix") and (mod.level or 1) <= ilvl then
-			local lines = { }
-			for _, line in ipairs(mod) do
-				table.insert(lines, line)
-			end
-			table.insert(essences, {
-				name = essence.name, tier = essence.tier, modId = modId, type = mod.type,
-				group = mod.group or modId, text = lines,
-			})
 		end
 	end
 	table.sort(essences, function(a, b)
@@ -3003,9 +3066,10 @@ function handlers.craftMods(req)
 		return a.name < b.name
 	end)
 	return {
-		base = req.base, type = base.type, ilvl = ilvl, influences = influences,
-		maxAffixes = base.type == "Jewel" and 2 or 3,
-		mods = mods, essences = essences,
+		game = "poe2", base = req.base, type = base.type, ilvl = ilvl, influences = { },
+		maxAffixes = jewel and 2 or 3,
+		bone = boneKinds[base.type] or "Jawbone",
+		mods = mods, desecrated = desecrated, essences = essences,
 	}
 end
 
@@ -3020,6 +3084,7 @@ end
 local CAP_FEATURES = {
 	"equipped.file", -- equipped from a character build file (#42)
 	"timeless.find", -- timeless seed search: find = "options" / "search"
+	"craftMods.poe2", -- PoE2 mod pool, desecrated mods and essence tiers (13 Dec 2026)
 }
 local function capabilities()
 	local caps = { }
