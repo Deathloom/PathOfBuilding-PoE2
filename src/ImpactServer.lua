@@ -2931,9 +2931,11 @@ local function essenceKey(base)
 end
 
 function handlers.craftBases()
+	-- PoE2 keys bases by GGG id: list display names (the default base of each name)
 	local bases = { }
-	for name, base in pairs(data.itemBases) do
-		if craftTypes[base.type] and not base.hidden and base.tags and base.tags.default then
+	for name in pairs(data.itemBasesByName) do
+		local base = data.getItemBase(name)
+		if base and craftTypes[base.type] and not base.hidden and base.tags and base.tags.default then
 			table.insert(bases, {
 				name = name, type = base.type, subType = base.subType,
 				level = base.req and base.req.level or 1,
@@ -3013,7 +3015,7 @@ end
 local essenceTiers = { Lesser = 1, Greater = 3, Perfect = 4 }
 
 function handlers.craftMods(req)
-	local base = data.itemBases[req.base or ""]
+	local base = type(req.base) == "string" and data.getItemBase(req.base)
 	if not base or not craftTypes[base.type] then
 		error("Pick a base type")
 	end
