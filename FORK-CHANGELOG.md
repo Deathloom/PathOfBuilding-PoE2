@@ -12,6 +12,7 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 ## [Unreleased]
 
 ### Changed
+- README: a fork header on top of upstream's README says what this fork adds for Orbhoarder and links Orbhoarder's PRIVACY.md and SECURITY.md (docs only).
 - **Build sync can talk to Orbhoarder's private sharing:** the sync may use plain http to `127.0.0.1` only, where Orbhoarder runs a local gateway that encrypts every build on the PC before it goes to the login service, so nobody else (not even whoever runs the service) can read it. Every other address stays https-only; the local one never follows redirects or goes through a proxy. (ported from PoB1 fork `claude/private-sharing-loopback`)
 
 ### Added
