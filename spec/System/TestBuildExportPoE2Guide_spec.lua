@@ -187,4 +187,115 @@ describe("PoE2 BuildPlanner export against a guide's files", function()
 	it("adds no tree note for a build on the latest tree", function()
 		assert.is_nil(exported.Campaign.description)
 	end)
+	-- Deathloom fork (13 Dec 2026): what the guide's files hold beyond the passives themselves.
+	-- Other tests load other builds, so these load the guide's files again.
+	local function guideSpecs()
+		local files = { }
+		for _, name in ipairs(VARIANTS) do
+			t_insert(files, { name = name .. ".build", build = BuildImportPoE2.Parse(readFixture(name)) })
+		end
+		newBuild()
+		loadBuildFromXML(BuildImportPoE2.ToXml(files), "Guide fixtures")
+		local specs = { }
+		for i, name in ipairs(VARIANTS) do specs[name] = build.treeTab.specList[i] end
+		return specs
+	end
+	it("keeps the guide's allocation steps, picks and level range, passive for passive", function()
+		for _, name in ipairs(VARIANTS) do
+			local want, got = guides[name].passives, exported[name].passives
+			assert.are.equal(#want, #got, name)
+			for i, p in ipairs(want) do
+				assert.are.equal(p.id, got[i].id, name .. " step " .. i)
+				assert.are.equal(p.additional_text, got[i].additional_text, name .. " step " .. i)
+				-- 1-100 is the whole game: left out, as before
+				local range = p.level_interval
+				if range and range[1] == 1 and range[2] == 100 then range = nil end
+				assert.are.same(range, got[i].level_interval, name .. " step " .. i)
+			end
+		end
+	end)
+
+	it("gives skills, supports and gear the stage's level range", function()
+		for _, name in ipairs(VARIANTS) do
+			for i, skill in ipairs(guides[name].skills) do
+				local got = exported[name].skills[i]
+				assert.are.same(skill.level_interval, got.level_interval, name .. " " .. skill.id)
+				for j, sup in ipairs(skill.support_skills or { }) do
+					assert.are.same(sup.level_interval, got.support_skills[j].level_interval, name .. " " .. sup.id)
+				end
+			end
+		end
+		for _, entry in ipairs(exported.Maps.inventory_slots) do
+			assert.are.same({ 65, 100 }, entry.level_interval, entry.inventory_id)
+		end
+	end)
+
+	it("sets the attributes and Brew Concoction the guide picks", function()
+		local spec = guideSpecs().Maps
+		local dex, acidic = 0, false
+		for nodeId, override in pairs(spec.hashOverrides) do
+			if spec.tree.nodes[nodeId].isAttribute and override.dn == "Dexterity" then dex = dex + 1 end
+			if BuildExportPoE2.ChosenOption(spec.tree.nodes[nodeId], override) == "Acidic Concoction" then acidic = true end
+		end
+		assert.is_true(dex > 10)
+		assert.is_true(acidic)
+	end)
+
+	it("orders a tree with no saved order out from the class start", function()
+		local spec = guideSpecs().HybridVoltaxic
+		local ids = { }
+		for nodeId, node in pairs(spec.allocNodes) do
+			if nodeId < 65536 and node.stringId and node.stringId ~= "" and node.type ~= "ClassStart"
+				and node.type ~= "AscendClassStart" and not node.isAscendancyStart then
+				t_insert(ids, nodeId)
+			end
+		end
+		local order = BuildExportPoE2.AllocationOrder(spec.tree, ids, nil)
+		assert.are.equal(#ids, #order)
+		-- every step links to an earlier step or a start, so the path is never broken
+		local placed, ascSteps, asc = { }, { }, 0
+		for _, id in ipairs(order) do
+			local node = spec.tree.nodes[id]
+			local linked = false
+			for _, other in ipairs(node.linkedId) do
+				local o = spec.tree.nodes[other]
+				if placed[other] or o.type == "ClassStart" or o.isAscendancyStart then linked = true end
+			end
+			assert.is_true(linked, node.dn or tostring(id))
+			placed[id] = true
+			if node.ascendancyName then asc = asc + 1; t_insert(ascSteps, asc) end
+		end
+		assert.is_true(asc >= 6)
+		-- ascendancy points come two at a time, not all at the start or the end
+		assert.are_not.equal(order[1], order[1] and spec.tree.nodes[order[1]].ascendancyName and order[1])
+		assert.is_nil(spec.tree.nodes[order[#order]].ascendancyName)
+	end)
+
+	it("records the order nodes are allocated in PoB and saves it with the tree", function()
+		local spec = guideSpecs().Campaign
+		local saved = copyTable(spec.plannerOrder)
+		spec.plannerOrder = { }
+		local a, b, c = saved[1], saved[2], saved[3]
+		-- a path is target first; the order is root first, and allocating again moves it last
+		spec:RecordPlannerOrder({ spec.nodes[b], spec.nodes[a] })
+		spec:RecordPlannerOrder({ spec.nodes[c] })
+		spec:RecordPlannerOrder({ spec.nodes[a] })
+		assert.are.same({ b, c, a }, spec.plannerOrder)
+		spec.plannerOrder = saved
+		local xml = { elem = "Spec", attrib = { } }
+		spec:Save(xml)
+		local planner
+		for _, child in ipairs(xml) do
+			if type(child) == "table" and child.elem == "BuildPlanner" then planner = child end
+		end
+		assert.is_truthy(planner)
+		assert.are.equal(table.concat(saved, ","), planner.attrib.order)
+		assert.is_nil(planner.attrib.from) -- Campaign is the whole game
+	end)
+
+	it("reads a stage's level range from the tree's title", function()
+		assert.are.same({ 65, 100 }, BuildExportPoE2.StageLevel({ title = "Maps (Lvl 65-100)" }))
+		assert.are.same({ 75, 100 }, BuildExportPoE2.StageLevel({ title = "Voltaxic", plannerLevel = { 75, 100 } }))
+		assert.is_nil(BuildExportPoE2.StageLevel({ title = "Campaign", plannerLevel = { 1, 100 } }))
+	end)
 end)
