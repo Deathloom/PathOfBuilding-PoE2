@@ -6,10 +6,13 @@
 -- See: https://www.pathofexile.com/developer/docs/game
 -- Deathloom fork (Orbhoarder, 12 Dec 2026): closer to the files GGG's planner and guide
 -- sites write (no class/ascendancy start nodes, weapon_set only for weapon-set points,
--- slot_y, unique_name, level_interval from "Lvl 1-23" skill labels, "From level N:" slot
--- notes and item level requirements), passives in a stable order, one file per tree when
+-- slot_y, unique_name, level_interval from "Lvl 1-23" skill labels and "From level N:" slot
+-- notes), passives in a stable order, one file per tree when
 -- a build has no loadouts, and no crash on gems PoB doesn't know.
--- cspell:ignore Deathloom Orbhoarder
+-- 13 Dec 2026: matched against a guide site's files (maxroll): charms in Trinket1 slot_x 2-4,
+-- passives also from older trees (0.1-0.3 have no stringIds), no weapon default attacks,
+-- supports always as { id }, no level range from an item's level requirement.
+-- cspell:ignore Deathloom Orbhoarder maxroll
 
 local ipairs = ipairs
 local pairs = pairs
@@ -19,7 +22,6 @@ local t_insert = table.insert
 local t_concat = table.concat
 local t_sort = table.sort
 local s_format = string.format
-local m_floor = math.floor
 
 local dkjson = require "dkjson"
 
@@ -91,12 +93,28 @@ function M.LevelInterval(text)
 	return { from, to }
 end
 
+-- Deathloom fork: trees 0.1-0.3 have no stringIds, so a build still on one of them exported
+-- no passives at all. Node ids are the same across trees, so take the stringId from the
+-- latest tree when that node there has the same name.
+function M.LatestStringId(nodeId, node)
+	local latest = main and main.LoadTree and main:LoadTree(latestTreeVersion)
+	local latestNode = latest and latest.nodes and latest.nodes[nodeId]
+	if not latestNode or not latestNode.stringId or latestNode.stringId == "" then return nil end
+	local name = node and (node.dn or node.name)
+	local latestName = latestNode.dn or latestNode.name
+	if name and latestName and name ~= latestName then return nil end
+	return latestNode.stringId
+end
+
 local function buildPassives(spec)
 	local out = {}
 	if not spec or not spec.allocNodes then return out end
 	local notes = spec.nodeNotes or {}
 	for nodeId, node in pairs(spec.allocNodes) do
 		local idStr = type(node) == "table" and node.stringId
+		if type(node) == "table" and (not idStr or idStr == "") and type(nodeId) == "number" then
+			idStr = M.LatestStringId(nodeId, node)
+		end
 		-- Skip cluster-jewel synthetic subgraph nodes; they aren't in the
 		-- vanilla PassiveSkills table the loader looks up.
 		-- Deathloom fork: class and ascendancy starts are free, planner files leave them out
@@ -162,8 +180,18 @@ local function activeSkillGems(group)
 end
 -- Deathloom fork: a gem's game id, also for a gem this PoB version doesn't know yet
 -- (SkillsTab keeps that id as unknownGameId); the game knows it even if PoB doesn't.
-local function gemGameId(gem)
+local function rawGemGameId(gem)
 	return gem.gemData?.gameId or gem.unknownGameId
+end
+-- Deathloom fork: a weapon's default attack (SkillGemPlayerDefaultBow and so on) isn't a gem
+-- the player sockets, and the guide sites' files never list it
+local function isDefaultAttack(gem)
+	local id = rawGemGameId(gem)
+	return id ~= nil and id:match("/SkillGemPlayerDefault") ~= nil
+end
+local function gemGameId(gem)
+	if isDefaultAttack(gem) then return nil end
+	return rawGemGameId(gem)
 end
 local function isUnknownSupport(gem)
 	return not gem.gemData and gem.unknownGameId and gem.unknownGameId:match("/SupportGem") ~= nil
@@ -212,7 +240,7 @@ local function buildSkills(skillSet)
 					end
 				end
 			end
-			if not activeGem then continue end
+			if not activeGem or isDefaultAttack(activeGem) then continue end
 			local activeId = gemGameId(activeGem)
 			if activeId then
 				local entry = { id = activeId }
@@ -225,13 +253,10 @@ local function buildSkills(skillSet)
 					if gem ~= activeGem and gem.enabled ~= false and (gem.gemData?.grantedEffect?.support or isUnknownSupport(gem)) then
 						local supId = gemGameId(gem)
 						if supId then
-							local supText = gemAdditionalText(gem, true)
-							if supText then
-								t_insert(supports, { id = supId, additional_text = supText })
-							else
-								-- Bare-string shorthand when there's nothing else to attach.
-								t_insert(supports, supId)
-							end
+							-- Deathloom fork: always an object, as in GGG's and the guide sites' files
+							t_insert(supports, { id = supId, additional_text = gemAdditionalText(gem, true) })
+						elseif isDefaultAttack(gem) then
+							-- a weapon's default attack: left out on purpose
 						else
 							ConPrintf("[PoE2Export] skipping support gem with no id in group '%s'", tostring(group.label or "?"))
 						end
@@ -318,18 +343,21 @@ function M.ParseSlotNote(note)
 	return (note ~= "" and note or nil), interval, unique
 end
 
-local function itemLevel(item)
-	local req = item and item.requirements
-	local level = req and tonumber(req.level or req.naturalLevel)
-	if level and level > 1 and level <= 100 then
-		return { m_floor(level), 100 }
+-- Deathloom fork: charms go in Trinket1 at slot_x 2-4 in the guide sites' files that load in
+-- game (maxroll, 13 Dec 2026); GGG's slot table in Data/InventorySlots has them in Flask1
+function M.SlotMapping(pobSlotName, mapping)
+	local charm = type(pobSlotName) == "string" and tonumber(pobSlotName:match("^Charm (%d)$"))
+	if charm then
+		return { id = "Trinket1", slot_x = charm + 1, slot_y = 0 }
 	end
+	return mapping
 end
 
 local function buildItems(itemsTab, itemSet, useGeneratedItemText)
 	local out = {}
 	if not itemsTab or not itemSet then return out end
-	for pobSlotName, mapping in pairs(data.buildFileInventorySlotMap) do
+	for pobSlotName, rawMapping in pairs(data.buildFileInventorySlotMap) do
+		local mapping = M.SlotMapping(pobSlotName, rawMapping)
 		local slotEntry = itemSet[pobSlotName]
 		local item = slotEntry and slotEntry.selItemId and slotEntry.selItemId ~= 0
 			and itemsTab.items[slotEntry.selItemId]
@@ -347,13 +375,13 @@ local function buildItems(itemsTab, itemSet, useGeneratedItemText)
 				entry.level_interval = interval
 				entry.unique_name = unique
 			else
-				-- Deathloom fork: unique_name lets the planner match the unique by name;
-				-- the item's level requirement is when it can be worn
+				-- Deathloom fork: unique_name lets the planner match the unique by name. No
+				-- level_interval from the item's level requirement (13 Dec 2026): the planner
+				-- hides an entry outside its range, so boots needing level 80 stayed hidden until 80.
 				if item.rarity == "UNIQUE" and item.title and item.title ~= "" then
 					entry.unique_name = item.title
 				end
 				entry.additional_text = M.ItemAdditionalText(item, entry.unique_name ~= nil)
-				entry.level_interval = itemLevel(item)
 			end
 
 			if entry.additional_text or entry.unique_name or entry.level_interval then

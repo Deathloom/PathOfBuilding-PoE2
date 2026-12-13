@@ -62,7 +62,7 @@ Implicits: 0
 		})
 
 		assert.are.equal(activeGem.gemData.gameId, exported.skills[1].id)
-		assert.are.equal(supportGem.gemData.gameId, exported.skills[1].support_skills[1])
+		assert.are.equal(supportGem.gemData.gameId, exported.skills[1].support_skills[1].id)
 	end)
 
 	it("resolves secondary active effects in inactive skill sets", function()
