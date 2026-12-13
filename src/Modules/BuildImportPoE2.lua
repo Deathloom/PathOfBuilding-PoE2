@@ -165,7 +165,10 @@ end
 -- all. Returns the added node ids and the wanted ones still not linked (PoB drops those).
 local MAX_FILL = 6
 local MAX_GAP = 2
-local function fillGaps(tree, startId, nodeIds)
+-- Deathloom fork (13 Dec 2026): the export (BuildExportPoE2) uses it too, with its own limits,
+-- for a build that PoB holds on an older tree
+local function fillGaps(tree, startId, nodeIds, maxGap, maxFill)
+	local MAX_GAP, MAX_FILL = maxGap or MAX_GAP, maxFill or MAX_FILL
 	if not startId or not tree.nodes[startId] then return { }, { } end
 	local want = { }
 	for _, id in ipairs(nodeIds) do
@@ -232,6 +235,8 @@ local function fillGaps(tree, startId, nodeIds)
 	t_sort(unlinked)
 	return added, unlinked
 end
+
+M.FillGaps = fillGaps
 
 --- files: { { name = <file name>, build = <table from M.Parse> }, ... } (one loadout each).
 --- Returns the build XML text and a report { loadouts, missingPassives, addedPassives,

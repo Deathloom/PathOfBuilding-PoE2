@@ -10,7 +10,7 @@
 -- notes), passives in a stable order, one file per tree when
 -- a build has no loadouts, and no crash on gems PoB doesn't know.
 -- 13 Dec 2026: matched against a guide site's files (maxroll): charms in Trinket1 slot_x 2-4,
--- passives also from older trees (0.1-0.3 have no stringIds), no weapon default attacks,
+-- a build on an older tree moved to the latest one with its path linked, no weapon default attacks,
 -- supports always as { id }, no level range from an item's level requirement.
 -- cspell:ignore Deathloom Orbhoarder maxroll
 
@@ -93,38 +93,109 @@ function M.LevelInterval(text)
 	return { from, to }
 end
 
--- Deathloom fork: trees 0.1-0.3 have no stringIds, so a build still on one of them exported
--- no passives at all. Node ids are the same across trees, so take the stringId from the
--- latest tree when that node there has the same name.
-function M.LatestStringId(nodeId, node)
-	local latest = main and main.LoadTree and main:LoadTree(latestTreeVersion)
-	local latestNode = latest and latest.nodes and latest.nodes[nodeId]
-	if not latestNode or not latestNode.stringId or latestNode.stringId == "" then return nil end
-	local name = node and (node.dn or node.name)
-	local latestName = latestNode.dn or latestNode.name
-	if name and latestName and name ~= latestName then return nil end
-	return latestNode.stringId
+-- Deathloom fork (13 Dec 2026): a build that PoB holds on an older tree (0.1-0.5) has lost
+-- every node that tree lacks or can't link, so its passives on the 1.0 tree came out with gaps.
+-- Planner files are for the current game, so such a build goes over to the latest tree: the
+-- allocated nodes and the node ids as saved (PassiveSpec.savedNodeIds) by their id (GGG keeps
+-- a node's id when it rebalances it, so the path keeps its shape), then short paths of small
+-- passives to link them up. Whatever can't be placed or linked, and notables that became
+-- another notable, are named in the report, never dropped without a word.
+local GAP_MAX = 10
+local GAP_FILL_MAX = 60
+local function latestClassStart(spec, latest)
+	local class = spec.tree and spec.tree.classes and spec.tree.classes[spec.curClassId]
+	local classId = class and latest.classNameMap and latest.classNameMap[class.name]
+	local latestClass = classId and latest.classes[classId]
+	return latestClass and latestClass.startNodeId
+end
+local function nodeName(node)
+	return node and (node.dn or node.name) or "?"
+end
+local function isStartNode(node)
+	return node.type == "ClassStart" or node.type == "AscendClassStart" or node.isAscendancyStart
+end
+local function isBigNode(node)
+	return node.type == "Notable" or node.type == "Keystone" or node.isNotable or node.isKeystone
+end
+local function treeName(version)
+	local v = treeVersions[version]
+	return ((v and v.display) or tostring(version)):gsub("_", ".")
 end
 
 local function buildPassives(spec)
-	local out = {}
-	if not spec or not spec.allocNodes then return out end
+	local out, report = {}, nil
+	if not spec or not spec.allocNodes then return out, report end
 	local notes = spec.nodeNotes or {}
+	local onLatest = spec.treeVersion == latestTreeVersion
+	local latest = not onLatest and main and main.LoadTree and main:LoadTree(latestTreeVersion)
+	local chosen, order = {}, {}
+	local function choose(nodeId, idStr, allocMode)
+		if chosen[nodeId] then return end
+		chosen[nodeId] = { id = idStr, allocMode = allocMode }
+		t_insert(order, nodeId)
+	end
+	if latest then
+		report = { fromTree = treeName(spec.treeVersion), toTree = treeName(latestTreeVersion),
+			notPlaced = {}, added = {}, unlinked = {}, renamed = {} }
+	end
 	for nodeId, node in pairs(spec.allocNodes) do
-		local idStr = type(node) == "table" and node.stringId
-		if type(node) == "table" and (not idStr or idStr == "") and type(nodeId) == "number" then
-			idStr = M.LatestStringId(nodeId, node)
-		end
 		-- Skip cluster-jewel synthetic subgraph nodes; they aren't in the
 		-- vanilla PassiveSkills table the loader looks up.
 		-- Deathloom fork: class and ascendancy starts are free, planner files leave them out
-		local isStart = type(node) == "table" and (node.type == "ClassStart" or node.type == "AscendClassStart" or node.isAscendancyStart)
-		if idStr and not isStart and type(nodeId) == "number" and nodeId < 65536 then
+		if type(node) == "table" and type(nodeId) == "number" and nodeId < 65536 and not isStartNode(node) then
+			if not latest then
+				if node.stringId and node.stringId ~= "" then choose(nodeId, node.stringId, node.allocMode) end
+			else
+				local latestNode = latest.nodes[nodeId]
+				if latestNode and latestNode.stringId and latestNode.stringId ~= "" and not isStartNode(latestNode) then
+					choose(nodeId, latestNode.stringId, node.allocMode)
+					if isBigNode(latestNode) and nodeName(node) ~= nodeName(latestNode) then
+						t_insert(report.renamed, s_format("%s (was %s)", nodeName(latestNode), nodeName(node)))
+					end
+				elseif not latestNode then
+					t_insert(report.notPlaced, nodeName(node))
+				end
+			end
+		end
+	end
+	if latest then
+		-- the ids as saved: also the ones the older tree lacks or dropped as unlinked
+		for _, nodeId in ipairs(spec.savedNodeIds or {}) do
+			local latestNode = type(nodeId) == "number" and nodeId < 65536 and latest.nodes[nodeId]
+			local oldNode = spec.tree and spec.tree.nodes and spec.tree.nodes[nodeId]
+			if not chosen[nodeId] and latestNode and latestNode.stringId and latestNode.stringId ~= ""
+				and not isStartNode(latestNode) and latestNode.type ~= "Mastery" then
+				choose(nodeId, latestNode.stringId, oldNode and oldNode.allocMode or 0)
+				if oldNode and isBigNode(latestNode) and nodeName(oldNode) ~= nodeName(latestNode) then
+					t_insert(report.renamed, s_format("%s (was %s)", nodeName(latestNode), nodeName(oldNode)))
+				end
+			end
+		end
+		local startId = latestClassStart(spec, latest)
+		local fillGaps = require("Modules.BuildImportPoE2").FillGaps
+		local added, unlinked = fillGaps(latest, startId, order, GAP_MAX, GAP_FILL_MAX)
+		for _, nodeId in ipairs(added) do
+			choose(nodeId, latest.nodes[nodeId].stringId, 0)
+			t_insert(report.added, nodeName(latest.nodes[nodeId]))
+		end
+		for _, nodeId in ipairs(unlinked) do
+			t_insert(report.unlinked, nodeName(latest.nodes[nodeId]))
+		end
+		t_sort(report.notPlaced)
+		t_sort(report.added)
+		t_sort(report.unlinked)
+		t_sort(report.renamed)
+		ConPrintf("[PoE2Export] tree %s -> %s: %d passives, %d added to link, %d not on the new tree, %d not linked, %d notables changed",
+			tostring(spec.treeVersion), latestTreeVersion, #order, #report.added, #report.notPlaced, #report.unlinked, #report.renamed)
+	end
+	for _, nodeId in ipairs(order) do
+		local entry = chosen[nodeId]
+		if entry.id and entry.id ~= "" then
 			local note = notes[nodeId]
-			local obj = { id = idStr }
+			local obj = { id = entry.id }
 			-- Deathloom fork: only weapon-set points carry weapon_set (1 or 2)
-			if node.allocMode and node.allocMode ~= 0 then
-				obj.weapon_set = node.allocMode
+			if entry.allocMode and entry.allocMode ~= 0 then
+				obj.weapon_set = entry.allocMode
 			end
 			if note and note ~= "" then
 				obj.additional_text = note
@@ -133,7 +204,34 @@ local function buildPassives(spec)
 		end
 	end
 	t_sort(out, function(a, b) return a.id < b.id end)
-	return out
+	return out, report
+end
+
+local function listNames(names, max)
+	if #names <= max then return t_concat(names, ", ") end
+	local shown = {}
+	for i = 1, max do shown[i] = names[i] end
+	return t_concat(shown, ", ") .. s_format(" and %d more", #names - max)
+end
+-- Deathloom fork: what moving the build to the latest tree did, in plain words, for the
+-- planner file's description (the game shows it) and Orbhoarder
+function M.TreeReportText(report)
+	if not report then return nil end
+	local parts = { s_format("Path of Building has this build on the %s passive tree; this file uses the %s tree.", report.fromTree, report.toTree) }
+	if #report.added > 0 then
+		t_insert(parts, s_format("Added %d passive%s to link the path: %s.", #report.added, #report.added == 1 and "" or "s", listNames(report.added, 12)))
+	end
+	if #report.notPlaced > 0 then
+		t_insert(parts, s_format("Not on the %s tree, left out: %s.", report.toTree, listNames(report.notPlaced, 12)))
+	end
+	if #report.renamed > 0 then
+		t_insert(parts, s_format("Notables that are now different ones: %s.", listNames(report.renamed, 8)))
+	end
+	if #report.unlinked > 0 then
+		t_insert(parts, s_format("Not linked to the rest of the tree (pick a path to them in game): %s.", listNames(report.unlinked, 12)))
+	end
+	t_insert(parts, s_format("To plan on the %s tree itself, convert the build in Path of Building (tree list, bottom left) and check its path.", report.toTree))
+	return t_concat(parts, " ")
 end
 
 -- Build the additional_text for a gem instance. An author-set note (via
@@ -471,7 +569,12 @@ function M.BuildTable(build, metadata, selection)
 	root.author = metadata.author
 	root.description = metadata.description
 
-	root.passives = buildPassives(spec)
+	local treeReport
+	root.passives, treeReport = buildPassives(spec)
+	local treeText = M.TreeReportText(treeReport)
+	if treeText then
+		root.description = (root.description and root.description ~= "") and (root.description .. "\n\n" .. treeText) or treeText
+	end
 	root.skills = buildSkills(skillSet)
 	root.inventory_slots = buildItems(build.itemsTab, itemSet, metadata.useGeneratedItemText ~= false)
 	return root

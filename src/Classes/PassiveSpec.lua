@@ -237,6 +237,11 @@ function PassiveSpecClass:Load(xml, dbFileName)
 			end
 		end
 		self:ImportFromNodeList(nil, classId, ascendClassId, tonumber(xml.attrib.secondaryAscendClassId or 0), hashList, weaponSets, variantOverrides, masteryEffects)
+		-- cspell:ignore Deathloom
+		-- Deathloom fork (13 Dec 2026): the node ids as saved. On an older tree PoB drops the
+		-- ones that tree lacks or can't link; the Build Planner export (BuildExportPoE2) maps
+		-- them to the latest tree.
+		self.savedNodeIds = hashList
 		for _, node in pairs(xml) do
 			if type(node) == "table" then
 				if node.elem == "Overrides" then
