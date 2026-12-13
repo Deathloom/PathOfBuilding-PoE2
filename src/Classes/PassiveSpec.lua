@@ -112,6 +112,13 @@ function PassiveSpecClass:Init(treeVersion, convert)
 	-- set one). Keyed by node id; emitted into the PoE2 .build export as the
 	-- node's additional_text.
 	self.nodeNotes = { }
+
+	-- Deathloom fork (13 Dec 2026): for the PoE2 Build Planner export, the order the passives
+	-- were allocated in (node ids; the export numbers them "Allocation Step #N") and the
+	-- level range this tree is for ({ from, to }, or nil). Kept from an imported planner
+	-- file, recorded as nodes are allocated here, saved as <BuildPlanner from to order>.
+	self.plannerOrder = { }
+	self.plannerLevel = nil
 end
 
 function PassiveSpecClass:Load(xml, dbFileName)
@@ -157,6 +164,14 @@ function PassiveSpecClass:Load(xml, dbFileName)
 				local weaponSet = tonumber(node.elem:match("^WeaponSet(%d)"))
 				for nodeId in node.attrib.nodes:gmatch("%d+") do
 					weaponSets[tonumber(nodeId)] = weaponSet
+				end
+			elseif node.elem == "BuildPlanner" then
+				for nodeId in (node.attrib.order or ""):gmatch("%d+") do
+					t_insert(self.plannerOrder, tonumber(nodeId))
+				end
+				local from, to = tonumber(node.attrib.from), tonumber(node.attrib.to)
+				if from and to and from >= 1 and to <= 100 and from <= to then
+					self.plannerLevel = { from, to }
 				end
 			elseif node.elem == "Notes" then
 				for _, child in ipairs(node) do
@@ -424,6 +439,19 @@ function PassiveSpecClass:Save(xml)
 		end
 	end
 	if hasNotes then t_insert(xml, notesElem) end
+
+	-- Deathloom fork: Build Planner allocation order and level range (see the constructor)
+	if #self.plannerOrder > 0 or self.plannerLevel then
+		local order = { }
+		for _, nodeId in ipairs(self.plannerOrder) do
+			if self.allocNodes[nodeId] then t_insert(order, nodeId) end
+		end
+		t_insert(xml, { elem = "BuildPlanner", attrib = {
+			from = self.plannerLevel and tostring(self.plannerLevel[1]) or nil,
+			to = self.plannerLevel and tostring(self.plannerLevel[2]) or nil,
+			order = table.concat(order, ","),
+		} })
+	end
 end
 
 function PassiveSpecClass:PostLoad()
@@ -1028,6 +1056,21 @@ function PassiveSpecClass:GetAllocationPath(target, allocMode, allocatedOnly, sk
 	end
 end
 
+-- Deathloom fork (13 Dec 2026): append newly allocated nodes to plannerOrder, walking the
+-- path from its root to the clicked node. A node allocated again moves to the end.
+function PassiveSpecClass:RecordPlannerOrder(path)
+	self.plannerOrder = self.plannerOrder or { }
+	for i = #path, 1, -1 do
+		local id = path[i].id
+		if type(id) == "number" and self.allocNodes[id] then
+			for j = #self.plannerOrder, 1, -1 do
+				if self.plannerOrder[j] == id then table.remove(self.plannerOrder, j) end
+			end
+			t_insert(self.plannerOrder, id)
+		end
+	end
+end
+
 function PassiveSpecClass:GetEffectiveAllocationPath(node, altPath)
 	local path = altPath or node.path
 	if altPath and self.allocMode > 0 and pathHasUnallocGlobalNode(altPath) then
@@ -1089,6 +1132,8 @@ function PassiveSpecClass:AllocNode(node, altPath)
 			self.allocNodes[pathNode.id] = pathNode
 		end
 	end
+	-- Deathloom fork: Build Planner allocation order, root of the path first (path[1] is the node)
+	self:RecordPlannerOrder(#node.intuitiveLeapLikesAffecting > 0 and { node } or path)
 
 	if node.isMultipleChoiceOption then
 		-- For multiple choice passives, make sure no other choices are allocated
@@ -2739,6 +2784,8 @@ function PassiveSpecClass:CreateUndoState()
 		hashOverrides = copyTable(self.hashOverrides, true),
 		masteryEffects = selections,
 		nodeNotes = copyTable(self.nodeNotes),
+		plannerOrder = copyTable(self.plannerOrder),
+		plannerLevel = self.plannerLevel and copyTable(self.plannerLevel),
 		treeVersion = self.treeVersion
 	}
 end
@@ -2756,6 +2803,8 @@ function PassiveSpecClass:RestoreUndoState(state, treeVersion)
 	end
 	self:ImportFromNodeList(nil, classId, ascendClassId, state.secondaryAscendClassId, state.hashList, state.weaponSets, state.hashOverrides, state.masteryEffects, treeVersion or state.treeVersion)
 	self.nodeNotes = copyTable(state.nodeNotes or {})
+	self.plannerOrder = copyTable(state.plannerOrder or {})
+	self.plannerLevel = state.plannerLevel and copyTable(state.plannerLevel)
 	self:SetWindowTitleWithBuildClass()
 end
 

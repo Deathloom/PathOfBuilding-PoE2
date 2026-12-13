@@ -11,6 +11,9 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 
 ## [Unreleased]
 
+### Added
+- **PoE2 build planner files keep the guide's allocation steps, picks and level range:** an exported file now lists passives in the order they were allocated, each with the guide sites' "Allocation Step #N / Next node" text, the attribute picked on each attribute node and the option picked on choice nodes (Brew Concoction). Path of Building records the order you allocate nodes in (`PassiveSpec.plannerOrder`, saved as a `BuildPlanner` element with the tree); a build without it gets a linked walk from the class start, with ascendancy steps spread through it. The variant's level range (from the importer, or the title such as "Maps (Lvl 65-100)") goes on passives, skills without their own range, supports and gear. Importing a guide's `.build` file keeps its order, picks and range, so a guide file exported again comes back the same. Tests round-trip all four guide files in `spec/fixtures/buildplanner`.
+
 ### Removed (CI)
 - **Upstream-only workflows `backport.yml` (*Port changes to PoB1*) and `beta.yml` (*Push beta branch*)** deleted from this fork. *Port changes to PoB1* runs when any PR closes and sends the change to the PoE1 repo with an upstream maintainer's token (`WIRES77_PAT`) that this fork doesn't have; here it ended in "startup failure" on every merged PR and GitHub mailed each one. *Push beta branch* builds upstream's weekly beta from the newest tag; this fork was copied without tags, so it failed every Tuesday ("No names found"). The fork's own release is *Release PoB-PoE2 (master)*. If an upstream release later edits either file, the *Upstream release check* merge shows it as a conflict: keep the file deleted.
 

@@ -18,6 +18,12 @@ local tostring = tostring
 local tonumber = tonumber
 local t_insert = table.insert
 local t_concat = table.concat
+-- Deathloom fork: as BuildExportPoE2.AttributeColours (the guide sites' colours)
+local ATTRIBUTE_COLOURS = {
+	Strength = "200, 103, 110",
+	Dexterity = "134, 189, 163",
+	Intelligence = "162, 207, 251",
+}
 local t_sort = table.sort
 local m_max = math.max
 local m_min = math.min
@@ -328,6 +334,58 @@ function M.ToXml(files, buildName)
 					t_insert(report.addedPassives, (tree.nodes[id].dn or tree.nodes[id].name or added) .. " (" .. added .. ")")
 				end
 			end
+			-- Deathloom fork (13 Dec 2026): the file's order is its allocation order ("Allocation
+			-- Step #N" in the guide sites' files), and one level range on every passive is the
+			-- stage this file is for; both kept in <BuildPlanner> for the export
+			local plannerOrder = t_concat(nodeIds, ",")
+			-- the attribute picked on each Attribute passive: the guide sites only show it in
+			-- the step before ("Next node: Attribute (<rgb(134, 189, 163)>{Attribute})", green
+			-- for Dexterity); without it PoB gives every one Strength
+			local attrNodes = { Strength = { }, Dexterity = { }, Intelligence = { } }
+			local hasAttr = false
+			local variantPicks = { }
+			for i, p in ipairs(passives) do
+				if i >= MAX_LIST then break end
+				local text = type(p) == "table" and type(p.additional_text) == "string" and p.additional_text or ""
+				local r, g, b = text:match("Next node: Attribute %(<rgb%((%d+),%s*(%d+),%s*(%d+)%)>")
+				local nextP = passives[i + 1]
+				local nextId = nextP and byStringId[type(nextP) == "table" and str(nextP.id, 200) or str(nextP, 200) or ""]
+				-- a choice passive names its pick: "Option: <rgb(…)>{Acidic Concoction} is recommended"
+				local thisId = byStringId[type(p) == "table" and str(p.id, 200) or str(p, 200) or ""]
+				local thisNode = thisId and tree.nodes[thisId]
+				local optionName = text:match("Option:}}.-<rgb%([^)]*%)>{(.-)} is recommended")
+				if thisNode and thisNode.isMultipleChoiceVariant and optionName then
+					for _, option in ipairs(thisNode.options or { }) do
+						if (option.name or option.dn) == optionName and option.effectId then
+							t_insert(variantPicks, { elem = "VariantOverride", attrib = { nodeId = tostring(thisId), effectId = tostring(option.effectId) } })
+							hasAttr = true
+						end
+					end
+				end
+				if r and nextId and tree.nodes[nextId] and tree.nodes[nextId].isAttribute then
+					local colour = r .. ", " .. g .. ", " .. b
+					for name, c in pairs(ATTRIBUTE_COLOURS) do
+						if c == colour then t_insert(attrNodes[name], nextId); hasAttr = true end
+					end
+				end
+			end
+			local plannerFrom, plannerTo
+			for i, p in ipairs(passives) do
+				if i > MAX_LIST then break end
+				local iv = type(p) == "table" and type(p.level_interval) == "table" and p.level_interval or { }
+				local from, to = tonumber(iv[1]), tonumber(iv[2])
+				if i == 1 then
+					plannerFrom, plannerTo = from, to
+				elseif from ~= plannerFrom or to ~= plannerTo then
+					plannerFrom, plannerTo = nil, nil
+					break
+				end
+			end
+			-- 1-100 is the whole game: no range to keep
+			if not (plannerFrom and plannerTo and plannerFrom >= 1 and plannerTo <= 100 and plannerFrom <= plannerTo)
+				or (plannerFrom == 1 and plannerTo == 100) then
+				plannerFrom, plannerTo = nil, nil
+			end
 			t_sort(nodeIds)
 			level = level or m_min(100, m_max(1, nonAscendancy - 23))
 			maxLevel = m_max(maxLevel, level)
@@ -344,6 +402,22 @@ function M.ToXml(files, buildName)
 					masteryEffects = "",
 				}
 			}
+			if hasAttr then
+				local overrides = { elem = "Overrides", { elem = "AttributeOverride", attrib = {
+					strNodes = t_concat(attrNodes.Strength, ","),
+					dexNodes = t_concat(attrNodes.Dexterity, ","),
+					intNodes = t_concat(attrNodes.Intelligence, ","),
+				} } }
+				for _, pick in ipairs(variantPicks) do t_insert(overrides, pick) end
+				t_insert(spec, overrides)
+			end
+			if plannerOrder ~= "" or plannerFrom then
+				t_insert(spec, { elem = "BuildPlanner", attrib = {
+					from = plannerFrom and tostring(plannerFrom) or nil,
+					to = plannerTo and tostring(plannerTo) or nil,
+					order = plannerOrder,
+				} })
+			end
 			for ws = 1, 3 do
 				if weaponSets[ws] then
 					t_insert(spec, { elem = "WeaponSet" .. ws, attrib = { nodes = t_concat(weaponSets[ws], ",") } })

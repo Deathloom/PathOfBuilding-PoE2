@@ -117,6 +117,161 @@ end
 local function isBigNode(node)
 	return node.type == "Notable" or node.type == "Keystone" or node.isNotable or node.isKeystone
 end
+-- Deathloom fork (13 Dec 2026): "Allocation Step #N" order for the planner, as in the guide
+-- sites' files. The spec's own order (plannerOrder: from an imported planner file, or the
+-- clicks in PoB) when it covers every passive; otherwise a walk out from the class start:
+-- each time the nearest notable, keystone or jewel socket with the small passives on the way,
+-- then what is left, nearest first. Ascendancy points come in pairs, spread through the steps.
+local function isTargetNode(node)
+	return isBigNode(node) or node.type == "Socket" or node.isJewelSocket or node.containJewelSocket
+end
+local function walkOrder(tree, ids, startIds)
+	local want, left = {}, 0
+	for _, id in ipairs(ids) do want[id] = true; left = left + 1 end
+	local reached, out = {}, {}
+	for _, id in ipairs(startIds) do reached[id] = true end
+	while left > 0 do
+		-- breadth-first over the wanted nodes not yet in order
+		local parent, queue, head = {}, {}, 1
+		for id in pairs(reached) do t_insert(queue, id) end
+		t_sort(queue)
+		local seen, bestSmall, bestTarget = {}, nil, nil
+		for _, id in ipairs(queue) do seen[id] = true end
+		while head <= #queue and not bestTarget do
+			local id = queue[head]
+			head = head + 1
+			local node = tree.nodes[id]
+			local links = {}
+			for _, other in ipairs(node and node.linkedId or {}) do t_insert(links, other) end
+			t_sort(links)
+			for _, other in ipairs(links) do
+				if want[other] and not seen[other] then
+					seen[other] = true
+					parent[other] = id
+					t_insert(queue, other)
+					bestSmall = bestSmall or other
+					if not bestTarget and isTargetNode(tree.nodes[other]) then bestTarget = other end
+				end
+			end
+		end
+		local pick = bestTarget or bestSmall
+		if not pick then break end
+		local path = {}
+		local id = pick
+		while id and not reached[id] do
+			t_insert(path, 1, id)
+			id = parent[id]
+		end
+		for _, pid in ipairs(path) do
+			reached[pid] = true
+			want[pid] = nil
+			left = left - 1
+			t_insert(out, pid)
+		end
+	end
+	-- not linked to the start: by id, at the end
+	local rest = {}
+	for id in pairs(want) do t_insert(rest, id) end
+	t_sort(rest)
+	for _, id in ipairs(rest) do t_insert(out, id) end
+	return out
+end
+function M.AllocationOrder(tree, ids, spec)
+	local idSet, count = {}, 0
+	for _, id in ipairs(ids) do idSet[id] = true; count = count + 1 end
+	-- the spec's own order, when it has every passive
+	if spec and spec.plannerOrder and #spec.plannerOrder > 0 then
+		local out, used = {}, {}
+		for _, id in ipairs(spec.plannerOrder) do
+			if idSet[id] and not used[id] then used[id] = true; t_insert(out, id) end
+		end
+		if #out == count then return out end
+	end
+	local regular, asc, starts, ascStarts = {}, {}, {}, {}
+	for _, id in ipairs(ids) do
+		local node = tree.nodes[id]
+		if node and node.ascendancyName then t_insert(asc, id) else t_insert(regular, id) end
+	end
+	for id, node in pairs(tree.nodes) do
+		if type(id) == "number" and isStartNode(node) then
+			if node.ascendancyName then t_insert(ascStarts, id) else t_insert(starts, id) end
+		end
+	end
+	-- only the starts next to the build's own passives
+	local function near(list)
+		local out = {}
+		for _, id in ipairs(list) do
+			for _, other in ipairs(tree.nodes[id].linkedId or {}) do
+				if idSet[other] then t_insert(out, id); break end
+			end
+		end
+		t_sort(out)
+		return out
+	end
+	t_sort(regular)
+	t_sort(asc)
+	local regularOrder = walkOrder(tree, regular, near(starts))
+	local ascOrder = walkOrder(tree, asc, near(ascStarts))
+	local pairsCount = math.ceil(#ascOrder / 2)
+	local out, r, a = {}, 1, 1
+	for p = 1, pairsCount do
+		-- pair p goes after this many regular passives
+		local at = math.floor(#regularOrder * p / (pairsCount + 1))
+		while r <= at do t_insert(out, regularOrder[r]); r = r + 1 end
+		for _ = 1, 2 do
+			if ascOrder[a] then t_insert(out, ascOrder[a]); a = a + 1 end
+		end
+	end
+	while r <= #regularOrder do t_insert(out, regularOrder[r]); r = r + 1 end
+	return out
+end
+
+-- the colours the guide sites give a chosen attribute in "Next node: Attribute (…)"
+M.AttributeColours = {
+	Strength = "200, 103, 110",
+	Dexterity = "134, 189, 163",
+	Intelligence = "162, 207, 251",
+}
+-- and to the option picked on a choice passive (Pathfinder's Brew Concoction)
+M.ChoiceColour = "136, 136, 255"
+function M.ChosenOption(node, override)
+	if not (node and node.isMultipleChoiceVariant and override and override.variantEffectId) then return nil end
+	for _, option in ipairs(node.options or {}) do
+		if option.effectId == override.variantEffectId then return option.name or option.dn end
+	end
+	return nil
+end
+-- the name of the next passive as the guide sites write it: the attribute or option picked in
+-- colour, and Jewel as the game's keyword link
+function M.StepNodeName(node, override)
+	local name = nodeName(node)
+	if node and node.isAttribute then
+		local colour = override and M.AttributeColours[override.dn]
+		if colour then return "Attribute (<rgb(" .. colour .. ")>{Attribute})" end
+		return "Attribute"
+	end
+	local option = M.ChosenOption(node, override)
+	if option then return name .. " (<rgb(" .. M.ChoiceColour .. ")>{" .. option .. "})" end
+	if name == "Jewel Socket" then return "[Jewel] Socket" end
+	return name
+end
+
+-- "<b>{<m>{Allocation Step #N}}" and "Next node: …", as the guide sites write it; an author
+-- note (Shift+Right-Click in PoB) goes under the step
+-- and, on an Attribute or choice passive, which one to pick
+function M.StepText(step, note, nextName, attribute, option)
+	local text = "<b>{<m>{Allocation Step #" .. step .. "}}"
+	if note and note ~= "" then text = text .. "\r\n" .. note end
+	if nextName then text = text .. "\r\n<s>{- }<i>{<s>{Next node: " .. nextName .. "}}" end
+	local colour = attribute and M.AttributeColours[attribute]
+	if colour then
+		text = text .. "\r\n\r\n<b>{<m>{Option:}}\r\n<s>{<rgb(" .. colour .. ")>{Attribute} is recommended}"
+	elseif option then
+		text = text .. "\r\n\r\n<b>{<m>{Option:}}\r\n<s>{<rgb(" .. M.ChoiceColour .. ")>{" .. option .. "} is recommended}"
+	end
+	return text
+end
+
 local function treeName(version)
 	local v = treeVersions[version]
 	return ((v and v.display) or tostring(version)):gsub("_", ".")
@@ -188,22 +343,28 @@ local function buildPassives(spec)
 		ConPrintf("[PoE2Export] tree %s -> %s: %d passives, %d added to link, %d not on the new tree, %d not linked, %d notables changed",
 			tostring(spec.treeVersion), latestTreeVersion, #order, #report.added, #report.notPlaced, #report.unlinked, #report.renamed)
 	end
+	local tree = latest or spec.tree
+	local ids = {}
 	for _, nodeId in ipairs(order) do
-		local entry = chosen[nodeId]
-		if entry.id and entry.id ~= "" then
-			local note = notes[nodeId]
-			local obj = { id = entry.id }
-			-- Deathloom fork: only weapon-set points carry weapon_set (1 or 2)
-			if entry.allocMode and entry.allocMode ~= 0 then
-				obj.weapon_set = entry.allocMode
-			end
-			if note and note ~= "" then
-				obj.additional_text = note
-			end
-			t_insert(out, obj)
-		end
+		if chosen[nodeId].id and chosen[nodeId].id ~= "" then t_insert(ids, nodeId) end
 	end
-	t_sort(out, function(a, b) return a.id < b.id end)
+	local stepOrder = (tree and tree.nodes) and M.AllocationOrder(tree, ids, spec) or ids
+	for step, nodeId in ipairs(stepOrder) do
+		local entry = chosen[nodeId]
+		local obj = { id = entry.id }
+		-- Deathloom fork: only weapon-set points carry weapon_set (1 or 2)
+		if entry.allocMode and entry.allocMode ~= 0 then
+			obj.weapon_set = entry.allocMode
+		end
+		local nextId = stepOrder[step + 1]
+		local nextNode = nextId and tree and tree.nodes[nextId]
+		local nextName = nextId and M.StepNodeName(nextNode, spec.hashOverrides and spec.hashOverrides[nextId]) or nil
+		local thisNode = tree and tree.nodes[nodeId]
+		local override = spec.hashOverrides and spec.hashOverrides[nodeId]
+		local attribute = thisNode and thisNode.isAttribute and override and override.dn or nil
+		obj.additional_text = M.StepText(step, notes[nodeId], nextName, attribute, M.ChosenOption(thisNode, override))
+		t_insert(out, obj)
+	end
 	return out, report
 end
 
@@ -555,6 +716,34 @@ function M.GetExportSelections(build)
 	return out
 end
 
+-- Deathloom fork (13 Dec 2026): the level range a tree is for (the guide sites give each
+-- variant one: Maps 65-100, endgame 95-100): kept from an imported planner file, or "Lvl 65-100"
+-- in the tree's title. Every passive gets it; skills and gear that have no range of their own
+-- too, and each support the range of its skill, as in the guide sites' files.
+function M.StageLevel(spec)
+	local level = spec and spec.plannerLevel
+	if level and level[1] and level[2] and not (level[1] == 1 and level[2] == 100) then
+		return { level[1], level[2] }
+	end
+	return M.LevelInterval(spec and spec.title)
+end
+function M.ApplyStageLevel(root, level)
+	for _, p in ipairs(root.passives or {}) do
+		if level then p.level_interval = { level[1], level[2] } end
+	end
+	for _, skill in ipairs(root.skills or {}) do
+		if level and not skill.level_interval then skill.level_interval = { level[1], level[2] } end
+		for _, sup in ipairs(skill.support_skills or {}) do
+			if skill.level_interval and not sup.level_interval then
+				sup.level_interval = { skill.level_interval[1], skill.level_interval[2] }
+			end
+		end
+	end
+	for _, slot in ipairs(root.inventory_slots or {}) do
+		if level and not slot.level_interval then slot.level_interval = { level[1], level[2] } end
+	end
+end
+
 --- Build the in-memory table that will be JSON-encoded as the .build file.
 --- Exposed for testing.
 function M.BuildTable(build, metadata, selection)
@@ -577,6 +766,7 @@ function M.BuildTable(build, metadata, selection)
 	end
 	root.skills = buildSkills(skillSet)
 	root.inventory_slots = buildItems(build.itemsTab, itemSet, metadata.useGeneratedItemText ~= false)
+	M.ApplyStageLevel(root, M.StageLevel(spec))
 	return root
 end
 
