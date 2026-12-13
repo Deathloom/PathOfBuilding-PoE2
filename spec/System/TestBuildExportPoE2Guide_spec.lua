@@ -5,6 +5,7 @@
 local BuildImportPoE2 = require("Modules.BuildImportPoE2")
 local BuildExportPoE2 = require("Modules.BuildExportPoE2")
 local dkjson = require "dkjson"
+local t_insert = table.insert
 
 local VARIANTS = { "Campaign", "Maps", "HybridVoltaxic", "HybridPhys" }
 
@@ -123,30 +124,67 @@ describe("PoE2 BuildPlanner export against a guide's files", function()
 		end
 	end)
 
-	it("finds passives for a build on a tree with no string ids", function()
+	-- the guide's 1.0 nodes in a spec saved on an older tree: PoB drops what that tree lacks or
+	-- can't link, as with a build made before 1.0
+	local function loadOnTree(version, dropSaved)
+		local xml = BuildImportPoE2.ToXml({ { name = "Campaign.build", build = BuildImportPoE2.Parse(readFixture("Campaign")) } })
+		newBuild()
+		loadBuildFromXML((xml:gsub('treeVersion="' .. latestTreeVersion .. '"', 'treeVersion="' .. version .. '"')), "Old tree")
 		local spec = build.treeTab.specList[1]
-		local stripped, total = { }, 0
-		for nodeId, node in pairs(spec.allocNodes) do
-			stripped[nodeId] = setmetatable({ stringId = false }, { __index = node })
-			total = total + 1
-		end
-		local original = spec.allocNodes
-		spec.allocNodes = stripped
-		local ok, out = pcall(BuildExportPoE2.BuildTable, build, { }, { specIndex = 1, skillSetId = build.skillsTab.activeSkillSetId })
-		spec.allocNodes = original
-		assert.is_true(ok, tostring(out))
-		assert.are.same(idSet(guides.Campaign.passives, "id"), idSet(out.passives, "id"))
-	end)
+		assert.are.equal(version, spec.treeVersion)
+		if dropSaved then spec.savedNodeIds = nil end
+		return dkjson.decode(BuildExportPoE2.ExportAll(build, { })[1].text)
+	end
 
-	it("takes no string id from the latest tree when the node there has another name", function()
+	local function unlinkedCount(passives)
 		local tree = main:LoadTree(latestTreeVersion)
-		for nodeId, node in pairs(tree.nodes) do
-			if node.stringId and node.dn then
-				assert.are.equal(node.stringId, BuildExportPoE2.LatestStringId(nodeId, { dn = node.dn }))
-				assert.is_nil(BuildExportPoE2.LatestStringId(nodeId, { dn = node.dn .. " (old)" }))
-				return
+		local byStringId, startId = { }, nil
+		for id, node in pairs(tree.nodes) do
+			if node.stringId and node.stringId ~= "" then byStringId[node.stringId] = id end
+		end
+		for _, class in pairs(tree.classes) do
+			if class.name == "Ranger" then startId = class.startNodeId end
+		end
+		local have = { }
+		for _, p in ipairs(passives) do have[byStringId[p.id]] = true end
+		local reached, stack = { [startId] = true }, { startId }
+		while #stack > 0 do
+			local id = table.remove(stack)
+			for _, other in ipairs(tree.nodes[id].linkedId or { }) do
+				if have[other] and not reached[other] then
+					reached[other] = true
+					t_insert(stack, other)
+				end
 			end
 		end
-		error("no node with a string id in the latest tree")
+		local n = 0
+		for id in pairs(have) do
+			if not reached[id] and not tree.nodes[id].ascendancyName then n = n + 1 end
+		end
+		return n
+	end
+
+	it("moves a build on an older tree to the latest tree with the whole path", function()
+		for _, version in ipairs({ "0_1", "0_3", "0_5" }) do
+			local out = loadOnTree(version)
+			assert.are.same(idSet(guides.Campaign.passives, "id"), idSet(out.passives, "id"), version)
+			assert.are.equal(0, unlinkedCount(out.passives), version)
+			assert.truthy(out.description:find("this build on the " .. version:gsub("_", ".") .. " passive tree", 1, true), version)
+			-- a notable that is another one on the latest tree is named
+			assert.truthy(out.description:find("Honed Blade (was Sharp Sight)", 1, true), version)
+		end
+	end)
+
+	it("links the path up when the build file only has what the older tree kept", function()
+		for _, version in ipairs({ "0_1", "0_3" }) do
+			local out = loadOnTree(version, true)
+			assert.is_true(#out.passives > 50, version)
+			assert.are.equal(0, unlinkedCount(out.passives), version)
+			assert.truthy(out.description:find("to link the path", 1, true), version)
+		end
+	end)
+
+	it("adds no tree note for a build on the latest tree", function()
+		assert.is_nil(exported.Campaign.description)
 	end)
 end)
