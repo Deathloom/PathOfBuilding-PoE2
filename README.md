@@ -1,3 +1,21 @@
+<!-- cspell:ignore Orbhoarder Deathloom -->
+# Path of Building (PoE2) — Orbhoarder fork
+
+This is our group's fork of [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) for **Path of Exile 2**, the twin of our PoE1 fork [Deathloom/PathOfBuilding](https://github.com/Deathloom/PathOfBuilding). [Orbhoarder](https://github.com/Deathloom/awakened-poe-trade), our overlay, downloads it at a pinned release when you switch to PoE2.
+
+**Added in this fork** (full list in [FORK-CHANGELOG.md](./FORK-CHANGELOG.md)):
+- **Build sync with Orbhoarder:** the same sync as the PoE1 fork. With Orbhoarder's Discord sign-in and Private sharing on, it talks only to Orbhoarder's local gateway on `127.0.0.1`, which encrypts every build on your PC before it leaves; that address never follows a redirect or goes through a proxy, and every other address is https only.
+- **Headless server for Orbhoarder** (`src/ImpactServer.lua`): item impact and the build's gear, gems, tree and loadouts for the overlay, from PoB's own calculations.
+- **Build Planner files:** import and export of the guide sites' `.build` files that load in game.
+
+What is sent where, and how builds are encrypted: Orbhoarder's [PRIVACY.md](https://github.com/Deathloom/awakened-poe-trade/blob/dev/PRIVACY.md) and [SECURITY.md](https://github.com/Deathloom/awakened-poe-trade/blob/dev/SECURITY.md). Please report security problems privately, as SECURITY.md says, not in a public issue.
+
+`CHANGELOG.md` and `changelog.txt` are upstream's and are left untouched. PRs go to `dev`; nothing is ever pushed to the upstream project. MIT licence, same as upstream ([LICENSE.md](./LICENSE.md)). All credit for Path of Building goes to its authors and the PoB Community contributors. Not affiliated with Grinding Gear Games.
+
+---
+
+*Upstream README below.*
+
 # Path of Building 2 Community
 ## Welcome to Path of Building 2, an offline build planner for Path of Exile 2!
 
