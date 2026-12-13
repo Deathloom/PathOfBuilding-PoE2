@@ -220,7 +220,9 @@ describe("PoE2 BuildPlanner import", function()
 		assert.are.equal("The Taming", slots["Ring1:0"].unique_name)
 		assert.are.same({ 45, 100 }, slots["Weapon1:0"].level_interval)
 		assert.truthy(slots["Weapon1:0"].additional_text:find("Keen Greatsword", 1, true))
-		assert.are.equal("Any Charm", slots["Flask1:2"].additional_text)
+		-- 13 Dec 2026: charms go to Trinket1 at slot_x 2-4, as in maxroll's files that load in game
+		assert.are.equal("Any Charm", slots["Trinket1:2"].additional_text)
+		assert.is_nil(slots["Flask1:2"])
 	end)
 
 	it("reads level ranges from labels and slot notes", function()

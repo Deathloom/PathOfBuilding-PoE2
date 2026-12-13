@@ -9,7 +9,7 @@
 -- data.buildFileInventorySlotMap. Items in a .build are only text, so they become slot
 -- notes and the build's Notes, not real items.
 -- See: https://www.pathofexile.com/developer/docs/game#buildplanner
--- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality
+-- cspell:ignore Mobalytics Deathloom Orbhoarder evel uality maxroll
 
 local ipairs = ipairs
 local pairs = pairs
@@ -152,6 +152,8 @@ local function slotNames()
 	for i = 1, 3 do
 		if data.buildFileInventorySlotMap["Charm " .. i] then
 			bySlot["Charm1:" .. (i - 1)] = bySlot["Charm1:" .. (i - 1)] or ("Charm " .. i)
+			-- 13 Dec 2026: maxroll's files (and our export) put them in Trinket1 at slot_x 2-4
+			bySlot["Trinket1:" .. (i + 1)] = bySlot["Trinket1:" .. (i + 1)] or ("Charm " .. i)
 		end
 	end
 	return bySlot
