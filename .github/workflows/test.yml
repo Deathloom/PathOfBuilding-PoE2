@@ -48,11 +48,13 @@ jobs:
         env:
           LUA_PATH: ../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua
           REGENERATE_MOD_CACHE: 1
-        # HeadlessWrapper exits 0 even when Launch.lua fails to load, so fail on its error text.
+        # Delete the cache first, so the check below fails if Path of Building could not start and write a new one.
+        # HeadlessWrapper exits 0 even when Launch.lua fails to load, so fail on its error text too (fork).
         run: |
+          rm src/Data/ModCache.lua
           cd src
           luajit HeadlessWrapper.lua </dev/null 2>&1 | tee ../regen.log
           if grep -qE "Error loading main script|module '.*' not found" ../regen.log; then echo "::error::ModCache regeneration failed to load"; exit 1; fi
       - run: git config --global --add safe.directory $(pwd)
       - name: Check if the generated ModCache is different
-        run: git diff --exit-code src/Data/ModCache.lua
+        run: git diff --exit-code -- src/Data/ModCache.lua

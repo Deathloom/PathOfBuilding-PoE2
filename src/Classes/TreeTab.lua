@@ -277,9 +277,7 @@ function TreeTabClass:TreeTab(build)
 		-- this code is called by the list control when the user "selects" one of the passives in the list.
 		-- we use this to set a flag which causes the next Draw() to recenter the passive tree on the desired node.
 		if selectedNode.x then
-			self.jumpToNode = true
-			self.jumpToX = selectedNode.x
-			self.jumpToY = selectedNode.y
+			self.jumpToNode = selectedNode
 		end
 	end)
 	self.controls.powerReportList.shown = false
@@ -344,9 +342,6 @@ function TreeTabClass:TreeTab(build)
 	self.controls.specConvertAll = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.specConvert, "RIGHT" }, { 8, 0, function() return DrawStringWidth(16, "VAR", buildConvertAllButtonLabel()) + 20 end, 20 }, buildConvertAllButtonLabel, function()
 		self:OpenVersionConvertAllPopup(getLatestTreeVersion())
 	end)
-	self.jumpToNode = false
-	self.jumpToX = 0
-	self.jumpToY = 0
 	return self
 end
 
@@ -440,8 +435,8 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 
 	local treeViewPort = { x = viewPort.x, y = viewPort.y, width = viewPort.width, height = viewPort.height - (self.showConvert and 64 + bottomDrawerHeight + linesHeight or 32 + bottomDrawerHeight + linesHeight)}
 	if self.jumpToNode then
-		self.viewer:Focus(self.jumpToX, self.jumpToY, treeViewPort, self.build)
-		self.jumpToNode = false
+		self.viewer:Focus(self.jumpToNode, treeViewPort, self.build)
+		self.jumpToNode = nil
 	end
 	self.viewer.compareSpec = self.isComparing and self.specList[self.activeCompareSpec] or nil
 	self.build.calcsTab.pathPowerWanted = self.controls.powerReportList.shown
@@ -854,6 +849,7 @@ end
 function TreeTabClass:ModifyVariantPopup(node)
 	local controls = { }
 	local spec = self.build.spec
+	local tracePath = self.viewer.tracePath and node == self.viewer.tracePath[#self.viewer.tracePath] and copyTable(self.viewer.tracePath, true)
 	local options = { }
 	local nameCounts = { }
 	for _, option in ipairs(node.options) do
@@ -889,7 +885,7 @@ function TreeTabClass:ModifyVariantPopup(node)
 			if node.alloc then
 				spec:BuildAllDependsAndPaths()
 			else
-				spec:AllocNode(node, self.viewer.tracePath and node == self.viewer.tracePath[#self.viewer.tracePath] and self.viewer.tracePath)
+				spec:AllocNode(node, tracePath)
 			end
 			spec:AddUndoState()
 			self.build.buildFlag = true
@@ -906,6 +902,7 @@ function TreeTabClass:ModifyAttributePopup(hoverNode, allocMode)
 	local controls = { }
 	local spec = self.build.spec
 	local attributes = spec:GetUnlockedAttributeListForNodeId(hoverNode.id)
+	local tracePath = self.viewer.tracePath and hoverNode == self.viewer.tracePath[#self.viewer.tracePath] and copyTable(self.viewer.tracePath, true)
 	
 	controls.attrSelect = new("DropDownControl"):DropDownControl({ "TOPLEFT", nil, "TOPLEFT" }, { 225, 30, 100, 18 }, attributes, nil)
 	controls.save = new("ButtonControl"):ButtonControl(nil, { -50, 65, 80, 20 }, "Allocate", function()
@@ -914,7 +911,7 @@ function TreeTabClass:ModifyAttributePopup(hoverNode, allocMode)
 		spec.attributeIndex = attributeIndex
 		local prevAllocMode = spec.allocMode
 		spec.allocMode = allocMode or prevAllocMode
-		spec:AllocNode(hoverNode, spec.tracePath and hoverNode == spec.tracePath[#spec.tracePath] and spec.tracePath)
+		spec:AllocNode(hoverNode, tracePath)
 		spec.allocMode = prevAllocMode
 		spec:AddUndoState()
 		self.build.buildFlag = true

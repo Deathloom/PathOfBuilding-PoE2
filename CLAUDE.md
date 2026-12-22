@@ -51,3 +51,6 @@ Read ONLY the Notion page "Orbhoarder handoff — start here (living page)" (htt
 - `runtime/lua/` bundled Lua libraries (xml, dkjson, sha1, ...).
 - `spec/System/*_spec.lua` busted tests (`.busted` sets src as the working directory).
 - Quick checks: `./check.sh` on the codebox (busted + ModCache warning, prints failures only); otherwise the list under "This repo".
+
+## Upstream's notes for agents
+@AGENTS.md

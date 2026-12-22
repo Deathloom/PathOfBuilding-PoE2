@@ -27,6 +27,7 @@ local itemTypes = {
 	"axe",
 	"bow",
 	"claw",
+	"coin",
 	"crossbow",
 	"dagger",
 	"fishing",
@@ -50,7 +51,8 @@ local itemTypes = {
 	"belt",
 	"jewel",
 	"flask",
-	"incursionlimb"
+	"incursionlimb",
+	"traptool",
 }
 
 local function makeSkillMod(modName, modType, modVal, flags, keywordFlags, ...)
@@ -286,9 +288,10 @@ data.misc = { -- magic numbers
 	MineAuraRadiusBase = 35,
 	SurroundedRadiusBase = 30,
 	MinionRevivalTimeBase = data.characterConstants["global_resummon_time_ms"] / 1000,
+	CompanionRevivalTimeBase = data.characterConstants["global_companion_resummon_time_ms"] / 1000,
 	BrandAttachmentRangeBase = 30,
 	ProjectileDistanceCap = 150,
-	MinStunChanceNeeded = 20,
+	MinStunChanceNeeded = data.gameConstants["LightStunMinimumChancePlayer"],
 	StunBaseMult = 200,
 	StunBaseDuration = data.characterConstants["stun_base_duration_override_ms"] / 1000,
 	MinionBaseStunDuration = (data.monsterConstants["stun_base_duration_override_ms"] + data.playerMinionIntrinsicStats["stun_base_duration_override_ms"]) / 1000,
@@ -378,6 +381,7 @@ data.cursePriority = {
 data.keystones = {
 	"Acrobatics",
 	"Ancestral Bond",
+	"Arcane Archery",
 	"Avatar of Fire",
 	"Blackflame Covenant",
 	"Blood Magic",
@@ -388,11 +392,14 @@ data.keystones = {
 	"Dance with Death",
 	"Eldritch Battery",
 	"Elemental Equilibrium",
+	"Embrace the Night",
+	"Emergency Aid",
 	"Eternal Youth",
 	"Giant's Blood",
 	"Glancing Blows",
 	"Heartstopper",
 	"Hollow Palm Technique",
+	"Indomitable Will",
 	"Iron Reflexes",
 	"Lord of the Wilds",
 	"Mind Over Matter",
@@ -411,6 +418,7 @@ data.keystones = {
 	"Walker of the Wilds",
 	"Whispers of Doom",
 	"Wildsurge Incantation",
+	"Withering Disintegration",
 	"Zealot's Oath",
 }
 
@@ -618,6 +626,7 @@ data.weaponTypeInfo = {
 	["Dagger"] = { oneHand = true, melee = true, flag = "Dagger" },
 	["Spear"] = { oneHand = true, melee = true, flag = "Spear" },
 	["Flail"] = { oneHand = true, melee = true, flag = "Flail" },
+	["Trap"] = { oneHand = false, melee = false, flag = "Trap" },
 	["Staff"] = { oneHand = false, melee = true, flag = "Staff", label = "Quarterstaff" },
 	["Warstaff"] = { oneHand = false, melee = true, flag = "Warstaff" },
 	["Wand"] = { oneHand = true, melee = false, flag = "Wand" },
@@ -730,19 +739,24 @@ end
 data.jewelRadius = data.setJewelRadiiGlobally(latestTreeVersion)
 
 -- Stat descriptions
+data.statLookups = LoadModule("Data/StatLookups")
 data.describeStats = LoadModule("Modules/StatDescriber")
+
+data.charmEmpowerments = LoadModule("Data/CharmEmpowerments")
 
 -- Load item modifiers
 data.itemMods = {
 	Item = LoadModule("Data/ModItem"),
 	Flask = LoadModule("Data/ModFlask"),
 	Charm = LoadModule("Data/ModCharm"),
+	["Prospero's Coin"] = LoadModule("Data/ModAssassinCoin"),
 	IncursionLimb = LoadModule("Data/ModIncursionLimb"),
 	Jewel = LoadModule("Data/ModJewel"),
 	Corruption = LoadModule("Data/ModCorrupted"),
 	Runes = LoadModule("Data/ModRunes"),
 	Exclusive = LoadModule("Data/ModItemExclusive"),
-	Desecrated = LoadModule("Data/ModVeiled")
+	Desecrated = LoadModule("Data/ModVeiled"),
+	Bloodmarked = LoadModule("Data/ModBloodmarked"),
 }
 
 -- update JewelRadius affixes for Time-Lost jewels
@@ -761,6 +775,7 @@ do
 end
 
 data.essences = LoadModule("Data/Essence")
+data.affinities = LoadModule("Data/Affinities")
 data.emotions = LoadModule("Data/LiquidEmotions")
 data.costs = LoadModule("Data/Costs")
 data.buildFileInventorySlotMap = LoadModule("Data/InventorySlots")
@@ -971,6 +986,12 @@ for _, type in pairs(skillTypes) do
 	LoadModule("Data/Skills/" .. type)(data.skills, makeSkillMod, makeFlagMod, makeSkillDataMod)
 end
 for skillId, grantedEffect in pairs(data.skills) do
+	-- Supports granting both an Attack and a Spell version of a skill, e.g. "Mana Flare (<<support_context_spell>>)"
+	local name, context = grantedEffect.name:match("^(.-)%s*%(<<support_context_(%a+)>>%)$")
+	if name then
+		grantedEffect.name = name
+		grantedEffect.supportContext = context
+	end
 	grantedEffect.name = sanitiseText(grantedEffect.name)
 	grantedEffect.id = skillId
 	grantedEffect.modSource = "Skill:"..skillId
@@ -1100,10 +1121,9 @@ end
 
 local toAddGems = { }
 for gemId, gem in pairs(data.gems) do
-    gem.name = sanitiseText(gem.name)
-    setupGem(gem, gemId)
-    local loc, _ = gemId:find('Vaal')
-	if loc then
+  gem.name = sanitiseText(gem.name)
+  setupGem(gem, gemId)
+	if gem.vaalGem then
 		data.gemGrantedEffectIdForVaalGemId[gem.secondaryGrantedEffectId] = gemId
 		for otherGemId, otherGem in pairs(data.gems) do
 			if otherGem.grantedEffectId == gem.secondaryGrantedEffectId then
@@ -1119,12 +1139,27 @@ end
 
 -- Resolve exported default-attack gem IDs once. Keep missing entries as false so
 -- later entries are still processed when a skill is not implemented yet.
+local function gemByGameId(gameId)
+	local variants = data.gemsByGameId[gameId]
+	return variants and variants[next(variants)] or false
+end
+local weaponPairSkills = { }
 for _, offHandSkills in pairs(data.characterMeleeSkills) do
 	for _, gems in pairs(offHandSkills) do
 		for index, gameId in ipairs(gems) do
-			local variants = data.gemsByGameId[gameId]
-			gems[index] = variants and variants[next(variants)] or false
+			weaponPairSkills[gameId] = true
+			gems[index] = gemByGameId(gameId)
 		end
+	end
+end
+
+data.characterSkillDisplayMods = { }
+for itemType, skills in pairs(LoadModule("Data/CharacterSkillDisplayMods")) do
+	data.characterSkillDisplayMods[itemType] = { }
+	for line, display in pairs(skills) do
+		data.characterSkillDisplayMods[itemType][line:lower()] = display
+		display.gem = gemByGameId(display.gameId)
+		display.fromWeaponPair = weaponPairSkills[display.gameId]
 	end
 end
 
@@ -1189,6 +1224,10 @@ function data.getItemBase(name)
 	return list and list[1]
 end
 
+-- Map from old base names from before 1.0 to new base names
+---@type table<string, string>
+data.renamedBases = LoadModule("Data/RenamedBases_1_0")
+
 -- Returns a suffix that tells apart bases sharing a name: an implicit or level no other base has, or the base index
 function data.getItemBaseDistinction(base, others)
 	for index, line in ipairs(base.implicitLines) do
@@ -1235,14 +1274,25 @@ for name, list in pairs(data.itemBasesByName) do
 			type = type .. ": " .. base.subType
 		end
 		local label = #visible > 1 and name .. " (" .. data.getItemBaseDistinction(base, visible) .. ")" or name
+		local searchFilter = label
+		if base.implicit then
+			searchFilter = searchFilter .. " " .. base.implicit
+		end
+		local flaskOrCharm = base.flask or base.charm
+		if flaskOrCharm and flaskOrCharm.buff then
+			searchFilter = searchFilter .. " " .. t_concat(flaskOrCharm.buff, " ")
+		end
 		data.itemBaseLists[type] = data.itemBaseLists[type] or { }
-		table.insert(data.itemBaseLists[type], { label = label, name = name, id = base.id, base = base })
+		table.insert(data.itemBaseLists[type], { label = label, name = name, id = base.id, base = base, searchFilter = searchFilter })
 	end
 end
 data.itemBaseTypeList = { }
 for type, list in pairs(data.itemBaseLists) do
 	table.insert(data.itemBaseTypeList, type)
 	table.sort(list, function(a, b)
+		if a.name ~= b.name then
+			return a.name < b.name
+		end
 		if a.base.req and b.base.req then
 			if a.base.req.level == b.base.req.level then
 				return a.label < b.label
@@ -1259,11 +1309,25 @@ for type, list in pairs(data.itemBaseLists) do
 	end)
 end
 table.sort(data.itemBaseTypeList)
+-- Old names resolve to the renamed base, but stay out of the base lists
+for oldName, newName in pairs(data.renamedBases) do
+	data.itemBasesByName[oldName] = data.itemBasesByName[newName]
+end
+
+-- Accept the previous base name in saved builds and pasted items.
+data.itemBasesByName["Blessed Claymore"] = data.itemBasesByName["Vampiric Longsword"]
 
 -- Rare templates
 data.rares = LoadModule("Data/Rares")
 
 -- Uniques (loaded after version-specific data because reasons)
+data.renamedUniques = {
+	["Aerisvane's Wings"] = "Pledge of Absolution",
+	["Horns of Bynden"] = "Horns of Brynden",
+	["Infernoclasp"] = "Molten Tenet",
+	["Kingsguard"] = "The Biting Gale",
+	["The Dancing Mirage"] = "Vow of Naoma",
+}
 data.uniques = { }
 for _, type in pairs(itemTypes) do
 	data.uniques[type] = LoadModule("Data/Uniques/"..type)
@@ -1271,8 +1335,6 @@ end
 data.uniques['race'] = LoadModule("Data/Uniques/Special/race")
 LoadModule("Data/Uniques/Special/Generated")
 LoadModule("Data/Uniques/Special/New")
-
-data.questRewards = LoadModule("Data/QuestRewards")
 
 data.flavourText = LoadModule("Data/FlavourText")
 data.worldAreas = {}
