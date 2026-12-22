@@ -1,3 +1,4 @@
+# cspell:ignore pathofbuildingcommunity pathofbuilding endgroup modcache
 name: Run Tests
 on:
   push:
