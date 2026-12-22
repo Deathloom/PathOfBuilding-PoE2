@@ -12,6 +12,8 @@ This fork is the PoE2 twin of [Deathloom/PathOfBuilding](https://github.com/Deat
 ## [Unreleased]
 
 ### Changed
+- Smoke test build (`tools/smoke/poe2.xml`): Rolling Slam picks its First Slam stat set. Since upstream 0.27.0 the skill's first stat set is the roll, which deals no damage, so the Best supports check found nothing to compare.
+- CI spell check: `.github/cspell-fork-words.txt` adds words the shared dictionary lacks (contributor names in upstream's changelog, which the fork leaves as upstream wrote it).
 - **Upstream 0.27.0 merged** (22 Dec 2026): PoE2 1.0 data and fixes from PathOfBuildingCommunity/PathOfBuilding-PoE2 release v0.27.0, including the 6 1.0 gems PoB-PoE2 lacked (Cyclone, Worldcutter, Intimidate, Blood Rage, Echoing Strikes, Shroud) and the 1.0 body armour base names, so Orbhoarder's build Trade searches find those bases. Conflicts: the fork's build planner export keeps its own code and gains upstream's .build import functions (ListBuildFiles, ReadFile, ImportTree, ImportSkills) that the merged Import tab calls; `passivetree_ggg.lua` keeps the fork's stringId fallback next to upstream's anoint recipes; the CI ModCache step deletes the cache first (upstream) and still fails on a load error (fork); ModCache.lua and the 1.0 tree.lua are upstream's; manifest.xml keeps the fork's Source lines, version 0.27.0, hashes regenerated.
 - Regenerated src/Data/ModCache.lua (the parsed-mod cache) for the current game data and parser. No mod parses worse; a few now parse.
 - CI: the ModCache check now really runs. It loads the app with the module path it needs and fails if loading fails; before, it loaded nothing and always passed.

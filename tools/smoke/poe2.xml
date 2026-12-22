@@ -156,7 +156,10 @@
 	<Skills showLegacyGems="false" activeSkillSet="1" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS" showSupportGemTypes="ALL" defaultGemQuality="nil" defaultGemLevel="normalMaximum">
 		<SkillSet id="1">
 			<Skill label="" includeInFullDPS="nil" slot="Weapon 1" mainActiveSkillCalcs="1" mainActiveSkill="1" enabled="true">
-				<Gem enableGlobal2="nil" level="10" quality="0" gemId="Metadata/Items/Gems/SkillGemRollingSlam" nameSpec="Rolling Slam" skillId="RollingSlamPlayer" corrupted="nil" corruptLevel="nil" count="nil" enableGlobal1="nil" variantId="RollingSlam" enabled="true"/>
+				<Gem enableGlobal2="nil" level="10" quality="0" gemId="Metadata/Items/Gems/SkillGemRollingSlam" nameSpec="Rolling Slam" skillId="RollingSlamPlayer" corrupted="nil" corruptLevel="nil" count="nil" enableGlobal1="nil" variantId="RollingSlam" enabled="true">
+					<StatSetIndex grantedEffect="RollingSlamPlayer" index="2"/>
+					<StatSetCalcsIndex grantedEffect="RollingSlamPlayer" index="2"/>
+				</Gem>
 			</Skill>
 		</SkillSet>
 	</Skills>
