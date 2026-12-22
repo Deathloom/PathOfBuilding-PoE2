@@ -204,7 +204,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			elseif event.key == "d" and IsKeyDown("CTRL") then
 				self.showStatDifferences = not self.showStatDifferences
 			elseif event.key == "c" and IsKeyDown("CTRL") and self.hoverNode and self.hoverNode.type ~= "Socket" then
-				local result = "# ".. self.hoverNode.dn .. "\n"
+				local result = "# ".. self.hoverNode.dn .. " (#".. self.hoverNode.id ..")\n"
 				for _, line in ipairs(self.hoverNode.sd) do
 					result = result .. line .. "\n"
 				end
@@ -302,7 +302,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 		-- Cursor is over the tree, check if it is over a node
 		local curTreeX, curTreeY = screenToTree(cursorX, cursorY)
 		for nodeId, node in pairs(spec.nodes) do
-			if node.rsq and node.group and not node.isProxy and not node.group.isProxy and not node.isAscendancyStart then
+			if node.rsq and node.group and not node.isProxy and not node.group.isProxy and not node.isAscendancyStart
+				and (not node.variantRequirement or spec:IsNodeVariantVisible(node)) then
 				-- Node has a defined size (i.e. has artwork)
 				local vX = curTreeX - node.x
 				local vY = curTreeY - node.y
@@ -736,6 +737,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	local white = "^xFFFFFF"
 	local function renderConnector(connector)
 		local node1, node2 = spec.nodes[connector.nodeId1], spec.nodes[connector.nodeId2]
+
+		-- support for isHiddenConnection
+		if node1.isHideConnection or node2.isHideConnection then
+			return
+		end
+
 		connector.colour = white
 		local state = getState(node1, node2)
 		local baseState = state
@@ -804,12 +811,16 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			and vpMinY <= connector.maxY and connector.minY <= vpMaxY then
 			local node1 = spec.nodes[connector.nodeId1]
 			local node2 = spec.nodes[connector.nodeId2]
+			if (node1.variantRequirement and not spec:IsNodeVariantVisible(node1)) or (node2.variantRequirement and not spec:IsNodeVariantVisible(node2)) then
+				goto continueConnector
+			end
 			if not node1.unlockConstraint and not node2.unlockConstraint then
 				renderConnector(connector)
 			elseif self:checkUnlockConstraints(build, node1) and self:checkUnlockConstraints(build, node2) then
 				renderConnector(connector)
 			end
 		end
+		::continueConnector::
 	end
 
 	for _, subGraph in pairs(spec.subGraphs) do
@@ -875,12 +886,11 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 
 		local function prepSearch(search)
 			search = search:lower()
-			--gsub("([%[%]%%])", "%%%1")
 			local searchWords = {}
-			for matchstring, v in search:gmatch('"([^"]*)"') do
-				searchWords[#searchWords+1] = matchstring
-				search = search:gsub('"'..matchstring:gsub("([%(%)])", "%%%1")..'"', "")
-			end
+			search = search:gsub('"([^"]*)"', function(phrase)
+				searchWords[#searchWords+1] = phrase
+				return " "
+			end)
 			for matchstring, v in search:gmatch("(%S*)") do
 				if matchstring:match("%S") ~= nil then
 					searchWords[#searchWords+1] = matchstring
@@ -942,13 +952,16 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 	-- Draw the nodes
 	local halfGray = "^x808080"
 	for nodeId, node in pairs(spec.nodes) do
+		if node.variantRequirement and not spec:IsNodeVariantVisible(node) then
+			goto continueNode
+		end
 		-- Determine the base and overlay images for this node based on type and state
 		local compareNode = self.compareSpec and self.compareSpec.nodes[nodeId] or nil
 
 		local base, overlay, effect
 		local isAlloc = node.alloc or build.calcsTab.mainEnv.grantedPassives[nodeId] or (compareNode and compareNode.alloc)
 		local allocMode = nodeWillAllocateWithAllocMode(node) and spec.allocMode or node.allocMode
-		local allocModeColor = not self.showHeatMap and not launch.devModeAlt and not compareNode and allocMode and allocMode > 0 and not nodeWillChangeAllocMode(node)
+		local allocModeColor = not self.showHeatMap and not launch.devModeAlt and not compareNode and isAlloc and allocMode and allocMode > 0 and not nodeWillChangeAllocMode(node)
 		SetDrawLayer(nil, 25)
 		if node.type == "ClassStart" then
 			overlay = nil
@@ -1075,6 +1088,15 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			SetDrawLayer(nil, 25)
 		end
 
+		-- Quest reward frames are solid discs, so they are drawn below the icon
+		if overlay and node.isQuestReward then
+			local overlayImage = tree:GetAssetByName(overlay)
+			overlayImage.width = node.targetSize["overlay"].width
+			overlayImage.height = node.targetSize["overlay"].height
+			self:DrawAsset(overlayImage, scrX, scrY, scale)
+			overlay = nil
+		end
+
 		-- Draw base artwork
 		if base then
 			-- apply target size to the base image
@@ -1173,6 +1195,17 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 				SetDrawColor(1, 1, 1)
 			end
 		end
+		-- Quest reward choices show the number of the selected option
+		local variantOverride = node.isQuestReward and node.alloc and spec.hashOverrides[nodeId]
+		if variantOverride and variantOverride.variantIndex then
+			local numberImage = tree:GetAssetByName("GoldenNumber" .. variantOverride.variantIndex)
+			if numberImage then
+				numberImage.width = node.targetSize["number"].width
+				numberImage.height = node.targetSize["number"].height
+				self:DrawAsset(numberImage, scrX, scrY, scale)
+			end
+		end
+
 		if self.searchStrResults[nodeId] then
 			-- Node matches the search string, show the highlight circle
 			SetDrawLayer(nil, 30)
@@ -1261,6 +1294,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 					viewPort)
 			end
 		end
+		::continueNode::
 	end
 
 	-- Draw ring overlays for jewel sockets
@@ -1518,15 +1552,16 @@ function PassiveTreeViewClass:Zoom(level, viewPort)
 end
 
 ---@param build Build
-function PassiveTreeViewClass:Focus(x, y, viewPort, build)
-	self.zoomLevel = 20
+function PassiveTreeViewClass:Focus(node, viewPort, build)
+	self.zoomLevel = 12
 	self.zoom = 1.2 ^ self.zoomLevel
 
 	local tree = build.spec.tree
 	local scale = m_min(viewPort.width, viewPort.height) / tree.size * self.zoom
 
-	self.zoomX = -x * scale
-	self.zoomY = -y * scale
+	self.zoomX = -node.x * scale
+	self.zoomY = -node.y * scale
+	self.searchStr = tostring(node.id)
 end
 
 function PassiveTreeViewClass:DoesNodeMatchSearchParams(build, node)
@@ -1534,7 +1569,7 @@ function PassiveTreeViewClass:DoesNodeMatchSearchParams(build, node)
 		return
 	end
 
-	if node.unlockConstraint and not self:checkUnlockConstraints(build, node) then
+	if node.unlockConstraint and not self:checkUnlockConstraints(build, node) or node.variantRequirement and not build.spec:IsNodeVariantVisible(node) then
 		return
 	end
 
@@ -1611,13 +1646,20 @@ function PassiveTreeViewClass:DoesNodeMatchSearchParams(build, node)
 		end
 	end
 
-	-- Check node id for devs
+	-- Check node id, allowing partial matches for devs
+	local nodeId = tostring(node.id)
 	if launch.devMode then
-		err, needMatches = PCall(search, tostring(node.id), needMatches)
+		err, needMatches = PCall(search, nodeId, needMatches)
 		if err then return false end
-		if #needMatches == 0 then
-			return true
+	else
+		for i = #needMatches, 1, -1 do
+			if needMatches[i] == nodeId then
+				table.remove(needMatches, i)
+			end
 		end
+	end
+	if #needMatches == 0 then
+		return true
 	end
 end
 
@@ -1768,8 +1810,19 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		tooltip:AddSeparator(14)
 	end
 
+	local showedVariantHeader = false
 	local function addModInfoToTooltip(node, i, line, localIncEffect)
-		if node.mods[i] then
+		if node.mods[i] and node.mods[i].isVariantName then
+			tooltip:AddSeparator(14)
+			if not showedVariantHeader then
+				tooltip:AddLine(14, "^7Available node options are:")
+				tooltip:AddLine(6, "")
+				showedVariantHeader = true
+			end
+			if line ~= node.dn then
+				tooltip:AddLine(fontSizeBig, "^xF8E6CA" .. line, "FONTIN")
+			end
+		elseif node.mods[i] then
 			if launch.devModeAlt and node.mods[i].list then
 				-- Modifier debugging info
 				local modStr
@@ -1785,7 +1838,7 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 			end
 
 			-- Apply Inc Node scaling from Hulking Form + Radius Jewels only visually
-			if (((incSmallPassiveSkillEffect + localIncEffect) > 0 and node.type == "Normal") or (localIncEffect > 0 and node.type == "Notable")) and not node.isAttribute and not node.ascendancyName and node.mods[i].list then
+			if (((incSmallPassiveSkillEffect + localIncEffect) > 0 and node.type == "Normal") or (localIncEffect > 0 and node.type == "Notable")) and not node.isQuestReward and not node.isAttribute and not node.ascendancyName and node.mods[i].list then
 				local base = (localIncEffect or 0)
 				local scale = 1 + ((node.type == "Normal" and ((incSmallPassiveSkillEffect or 0) + base) or base) / 100)
 
@@ -2043,6 +2096,12 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		tooltip:AddLine(14, colorCodes.TIP.."Tip: Press Ctrl+D to enable the display of stat differences.")
 	end
 
+	-- add isOnlyWeaponSet warning message if allow mode is 0
+	if node.isOnlyWeaponSet and build.spec.allocMode == 0 then
+		tooltip:AddSeparator(14)
+		tooltip:AddLine(14, "^1This node can only be allocated to a weapon set, but you are not in weapon set allocation mode.")
+	end
+
 	-- Pathing distance
 	tooltip:AddSeparator(14)
 	if node.path and #node.path > 0 then
@@ -2213,7 +2272,7 @@ function PassiveTreeViewClass:checkUnlockConstraints(build, node)
 	end
 	if node.unlockConstraint then
 			for _, nodeId in ipairs(node.unlockConstraint.nodes) do
-				if nodeId and not build.spec.nodes[nodeId].alloc then
+				if nodeId and not build.spec.nodes[nodeId]?.alloc then
 					return false
 				end
 			end

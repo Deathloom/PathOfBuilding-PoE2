@@ -1,3 +1,4 @@
+# cspell:ignore contribs Deathloom
 name: Spell Checker
 
 on:
@@ -32,6 +33,11 @@ jobs:
             ${{ env.CONFIG_URL }}/ignore-dict.txt
             ${{ env.CONFIG_URL }}/extra-en-dict.txt
             ${{ env.CONFIG_URL }}/contribs-dict.txt
+
+      # Deathloom fork: upstream's changelog names contributors the shared dictionary doesn't
+      # list yet; the fork can't edit upstream's changelog, so they are added here
+      - name: Add the fork's extra words
+        run: cat .github/cspell-fork-words.txt >> contribs-dict.txt
 
       - name: Run cspell
         uses: streetsidesoftware/cspell-action@v8

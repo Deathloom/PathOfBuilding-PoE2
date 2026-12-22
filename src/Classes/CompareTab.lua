@@ -1943,12 +1943,10 @@ end
 -- ============================================================
 
 function CompareTabClass:DrawControlList(viewPort, controls)
-	local noTooltip = function(control)
-		return self.selControl and self.selControl.hasFocus and self.selControl ~= control
-	end
+	local blocker = self:GetTooltipBlocker()
 	for _, control in ipairs(controls) do
 		if control:IsShown() and control.Draw then
-			control:Draw(viewPort, noTooltip(control))
+			control:Draw(viewPort, blocker and blocker ~= control)
 		end
 	end
 end
@@ -2628,7 +2626,7 @@ function CompareTabClass:ComparePowerBuilder(compareEntry, powerStat, categories
 		end
 	end
 	if categories.items then
-		local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
+		local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3", "Charm 4", "Charm 5", "Charm 6" }
 		if self:ShouldShowRing3(compareEntry) then
 			t_insert(baseSlots, 10, "Ring 3")
 		end
@@ -2789,7 +2787,7 @@ function CompareTabClass:ComparePowerBuilder(compareEntry, powerStat, categories
 	-- Items
 	-- ==========================================
 	if categories.items then
-		local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
+		local baseSlots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3", "Charm 4", "Charm 5", "Charm 6" }
 		if self:ShouldShowRing3(compareEntry) then
 			t_insert(baseSlots, 10, "Ring 3")
 		end
@@ -3689,10 +3687,31 @@ function CompareTabClass:ShouldShowRing3(compareEntry)
 	return primaryHas or compareHas
 end
 
+function CompareTabClass:ShouldShowProsperosCoins(compareEntry)
+	local primaryEnv = self.primaryBuild.calcsTab and self.primaryBuild.calcsTab.mainEnv
+	local compareEnv = compareEntry.calcsTab and compareEntry.calcsTab.mainEnv
+	local primaryHas = primaryEnv and primaryEnv.modDB:Flag(nil, "EnableProsperosCoins")
+	local compareHas = compareEnv and compareEnv.modDB:Flag(nil, "EnableProsperosCoins")
+	return primaryHas or compareHas
+end
+
 function CompareTabClass:DrawItems(vp, compareEntry, inputEvents)
 	local baseSlots = { "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }
+	local primaryLimit = self.primaryBuild.calcsTab.mainOutput.CharmLimit
+	local compareLimit = compareEntry.calcsTab.mainOutput.CharmLimit
+	for index = 4, m_max(primaryLimit, compareLimit) do
+		t_insert(baseSlots, "Charm " .. index)
+	end
+	local itemIdx = 12
 	if self:ShouldShowRing3(compareEntry) then
-		t_insert(baseSlots, 12, "Ring 3")
+		t_insert(baseSlots, itemIdx, "Ring 3")
+		itemIdx = itemIdx + 1
+	end
+	if self:ShouldShowProsperosCoins(compareEntry) then
+		t_insert(baseSlots, itemIdx, "Prospero's Coin 1")
+		itemIdx = itemIdx + 1
+		t_insert(baseSlots, itemIdx, "Prospero's Coin 2")
+		itemIdx = itemIdx + 1
 	end
 	for _, build in ipairs({ self.primaryBuild, compareEntry }) do
 		if build.itemsTab and build.itemsTab:GetWeaponSetCount() == 3 then
@@ -3889,6 +3908,7 @@ function CompareTabClass:DrawItems(vp, compareEntry, inputEvents)
 		local pItem, cItem = getSlotItems(slotName)
 
 		local slotMissing = slotName == "Ring 3" and not primaryHasRing3
+			or slotName:match("^Charm") and not pSlots[slotName]:IsShown()
 		drawSlotEntry(slotName, pItem, cItem, slotName, slotName, maxBaseLabelW, nil, nil, slotMissing)
 		for _, jEntry in ipairs(itemJewelSlots) do
 			if jEntry.parentSlotName == slotName then
